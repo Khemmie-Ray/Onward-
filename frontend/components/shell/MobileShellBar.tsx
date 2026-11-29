@@ -46,9 +46,9 @@ export function MobileShellBar() {
       <header className="flex items-center justify-between border-b border-fg-soft/10 bg-paper/85 px-5 py-4 backdrop-blur-md">
         <Link href={HOME_ROUTE} className="flex items-center gap-2.5">
           <Image
-            src="/images/b-logo.png"
-            width={150}
-            height={150}
+            src="/images/mark.png"
+            width={50}
+            height={50}
             alt="Onward logo"
             priority
           />

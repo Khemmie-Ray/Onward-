@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { isVerifiedOnchainSafe } from "@/lib/onchain/identity";
+import { isVerifiedOnchain } from "@/lib/onchain/identity";
 
 const FRESH_IF_VERIFIED_MS = 24 * 60 * 60 * 1000;
 const FRESH_IF_UNVERIFIED_MS = 5 * 60 * 1000;
@@ -26,7 +26,13 @@ export async function isVerifiedCached(
     return cached;
   }
 
-  const onchain = await isVerifiedOnchainSafe(walletAddress);
+  let onchain: boolean;
+  try {
+    onchain = await isVerifiedOnchain(walletAddress);
+  } catch (err) {
+    console.error("[isVerifiedCached] check failed", err);
+    return cached;
+  }
 
   await supabaseAdmin
     .from("users")

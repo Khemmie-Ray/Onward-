@@ -24,7 +24,8 @@ export async function isVerifiedOnchain(userWallet: Address): Promise<boolean> {
     args: [userWallet],
   })) as string;
 
-  return result.toLowerCase() !== ZERO_ADDRESS;
+  const root = result.toLowerCase();
+  return root !== ZERO_ADDRESS && root === userWallet.toLowerCase();
 }
 
 export async function isVerifiedOnchainSafe(

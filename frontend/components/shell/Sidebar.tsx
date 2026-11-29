@@ -58,7 +58,7 @@ export function Sidebar({
     <aside className="flex h-full w-full shrink-0 flex-col bg-blue px-4 py-6">
       <Link href={HOME_ROUTE} className="mb-20">
         <Image
-          src="/images/w-logo.png"
+          src="/images/wb-logo.png"
           width={150}
           height={150}
           alt="Onward logo"
