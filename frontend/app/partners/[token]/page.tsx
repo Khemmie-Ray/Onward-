@@ -26,7 +26,7 @@ export default async function PartnerPage({
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5 md:px-8">
         <Link href="/" aria-label="Onward home">
           <Image
-            src="/images/b-logo.png"
+            src="/images/m-logo.png"
             width={130}
             height={130}
             alt="Onward"
