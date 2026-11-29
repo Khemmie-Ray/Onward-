@@ -5,7 +5,7 @@ import type { NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/", "/login"] as const;
 
-const OPEN_PATHS = ["/analytics"] as const;
+const OPEN_PATHS = ["/analytics", "/partners"] as const;
 
 const AUTH_API_PREFIX = "/api/auth";
 

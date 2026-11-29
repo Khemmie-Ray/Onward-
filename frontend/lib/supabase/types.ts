@@ -412,6 +412,14 @@ export type DbDifficultyTier = {
   updated_at: string;
 };
 
+export type DbPartner = {
+  user_id: string;
+  label: string | null;
+  active: boolean;
+  added_at: string;
+  share_token: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -801,6 +809,12 @@ export type Database = {
         Update: Partial<DbChainSyncState>;
         Relationships: [];
       };
+      partners: {
+        Row: DbPartner;
+        Insert: Partial<DbPartner> & { user_id: string; share_token: string };
+        Update: Partial<DbPartner>;
+        Relationships: [];
+      };
     };
     Views: {};
     Functions: {
@@ -855,6 +869,32 @@ export type Database = {
       analytics_onboarded_users: {
         Args: { p_start: string };
         Returns: { cohort_date: string | null; onboarded_users: number }[];
+      };
+      add_partner: {
+        Args: { p_wallet: string; p_label?: string | null };
+        Returns: string;
+      };
+      rotate_partner_link: {
+        Args: { p_wallet: string };
+        Returns: string;
+      };
+      remove_partner: {
+        Args: { p_wallet: string };
+        Returns: undefined;
+      };
+      partner_referrals: {
+        Args: { p_partner: string };
+        Returns: {
+          user_id: string;
+          display_name: string | null;
+          wallet_address: string;
+          joined_at: string;
+          last_active_at: string;
+          is_verified: boolean;
+          verified_on_onward: boolean;
+          onward_verified_at: string | null;
+          goodid_verified_at: string | null;
+        }[];
       };
     };
     Enums: {};
