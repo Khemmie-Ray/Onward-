@@ -1,7 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
-
-export const SEASON_START = "2026-11-17";
-export const SEASON_LABEL = "GoodBuilders Season 5";
+import { SEASON_START } from "@/lib/season";
 
 export type AnalyticsView = "season" | "all";
 
@@ -27,13 +25,11 @@ export type AnalyticsData = {
   whitelistedDaily: DailyCount[];
   onboardedDaily: DailyCount[];
   lastSyncedAt: string | null;
-  /** First day (UTC) the numbers cover. */
   start: string;
 };
 
 const num = (v: unknown) => Number(v ?? 0);
 
-/** First UTC day any Onward contract saw a transaction. */
 async function firstActivityDate(): Promise<string> {
   const { data } = await supabaseAdmin
     .from("chain_txs")

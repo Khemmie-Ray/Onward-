@@ -5,9 +5,9 @@ import { DailyBars } from "@/components/analytics/DailyBars";
 import { DayTable } from "@/components/analytics/DayTable";
 import {
   loadAnalytics,
-  SEASON_LABEL,
   type AnalyticsView as View,
 } from "@/lib/data/analytic";
+import { SEASON_LABEL } from "@/lib/season";
 import { PROJECT_CONTRACTS } from "@/lib/server/chain-sync";
 
 const MAX_DAILY_BARS = 60;
