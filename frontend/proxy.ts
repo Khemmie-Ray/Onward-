@@ -1,4 +1,5 @@
 import { HOME_ROUTE } from "@/lib/nav/routes";
+import { isAdminAddress } from "@/lib/admin";
 import { NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
@@ -6,6 +7,8 @@ import type { NextRequest } from "next/server";
 const PUBLIC_PATHS = ["/", "/login"] as const;
 
 const OPEN_PATHS = ["/analytics", "/partners"] as const;
+
+const ADMIN_PREFIX = "/admin";
 
 const AUTH_API_PREFIX = "/api/auth";
 
@@ -38,6 +41,10 @@ export async function proxy(req: NextRequest) {
 
   if (isAuthenticated && isPublic) {
     return NextResponse.redirect(new URL(HOME_ROUTE, req.url));
+  }
+
+  if (matches([ADMIN_PREFIX], pathname) && !isAdminAddress(token?.sub)) {
+    return NextResponse.rewrite(new URL("/404", req.url));
   }
 
   return NextResponse.next();
