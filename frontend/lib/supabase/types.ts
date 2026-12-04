@@ -896,6 +896,54 @@ export type Database = {
           goodid_verified_at: string | null;
         }[];
       };
+      admin_partner_overview: {
+        Args: { p_start?: string | null; p_end?: string | null };
+        Returns: {
+          partner_id: string;
+          display_name: string | null;
+          wallet_address: string;
+          label: string | null;
+          active: boolean;
+          added_at: string;
+          share_token: string;
+          referred: number;
+          verified: number;
+          verified_on_onward: number;
+          already_verified: number;
+          joined_before: number;
+          counted: number;
+          verified_week: number;
+          last_joined_at: string | null;
+        }[];
+      };
+      admin_referrer_overview: {
+        Args: { p_start?: string | null; p_end?: string | null };
+        Returns: {
+          referrer_id: string;
+          referrer_name: string;
+          referrer_wallet: string | null;
+          total_invited: number;
+          quality_referrals: number;
+          onward_verified: number;
+          referral_points: number;
+        }[];
+      };
+      admin_season_overview: {
+        Args: { p_start?: string | null; p_end?: string | null };
+        Returns: {
+          new_users: number;
+          new_verified: number;
+          new_onward_verified: number;
+          rounds_played: number;
+          players: number;
+          lessons_completed: number;
+          learners: number;
+          points_earned: number;
+          transactions: number;
+          gd_transfers: number;
+          gd_volume: number;
+        }[];
+      };
     };
     Enums: {};
     CompositeTypes: {};
