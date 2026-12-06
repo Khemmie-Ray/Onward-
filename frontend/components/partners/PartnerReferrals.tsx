@@ -4,15 +4,17 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import type {
+  FlowVoteHistory,
+  FlowVoteStatus,
   PartnerReferral,
   PartnerReferralStatus,
   PartnerStats,
 } from "@/lib/data/partners";
 import { SEASON_LABEL, SEASON_START } from "@/lib/season";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 
-type Filter = "all" | "verified" | "not_verified";
+type Filter = "all" | "verified" | "not_verified" | "not_voting";
 type Scope = "season" | "all";
 
 const SEASON_START_MS = Date.parse(`${SEASON_START}T00:00:00Z`);
@@ -24,6 +26,48 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "not_verified", label: "Not verified" },
 ];
 
+const VOTE_FILTER: { key: Filter; label: string } = {
+  key: "not_voting",
+  label: "Hasn't voted",
+};
+
+const VOTE: Record<
+  FlowVoteStatus,
+  { label: string; className: string } | null
+> = {
+  voting: {
+    label: "Voting for Onward",
+    className: "bg-forest-tint text-forest",
+  },
+  not_voted: {
+    label: "Hasn't voted",
+    className: "bg-mustard-tint text-indigo",
+  },
+  not_joined: {
+    label: "Not in council yet",
+    className: "bg-canvas-warm text-fg-soft",
+  },
+  unknown: null,
+};
+
+type Epochs = PartnerStats["epochs"];
+
+function historyText(h: FlowVoteHistory | null, epochs: Epochs): string | null {
+  if (!h) return null;
+  if (epochs.configured) {
+    const of = Math.max(1, Math.min(epochs.soFar, epochs.total));
+    return of < epochs.total
+      ? `Voted in ${h.epochs.length} of ${of} epochs so far`
+      : `Voted in ${h.epochs.length} of ${epochs.total} epochs`;
+  }
+  if (h.times === 0) return "No votes this season";
+  return `Voted ${h.times} time${h.times === 1 ? "" : "s"} this season`;
+}
+
+const needsVote = (r: PartnerReferral) =>
+  r.status !== "not_verified" &&
+  (r.vote === "not_voted" || r.vote === "not_joined");
+
 const STATUS: Record<
   PartnerReferralStatus,
   { label: string; className: string }
@@ -32,7 +76,10 @@ const STATUS: Record<
     label: "Verified on Onward",
     className: "bg-forest-tint text-forest",
   },
-  verified: { label: "Verified", className: "bg-mustard-tint text-indigo" },
+  verified: {
+    label: "Already verified",
+    className: "bg-mustard-tint text-indigo",
+  },
   not_verified: {
     label: "Not verified",
     className: "bg-canvas-warm text-fg-soft",
@@ -56,7 +103,8 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(0);
 
-  const { partner, referrals, checkedAt } = stats;
+  const { partner, referrals, checkedAt, votesEnabled, epochs } = stats;
+  const filters = votesEnabled ? [...FILTERS, VOTE_FILTER] : FILTERS;
 
   const scoped = useMemo(
     () =>
@@ -68,12 +116,15 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
 
   const totals = useMemo(() => {
     const weekAgo = Date.parse(checkedAt) - WEEK_MS;
-    const verified = scoped.filter((r) => r.status !== "not_verified");
+    const onOnward = scoped.filter((r) => r.status === "verified_onward");
     return {
       referred: scoped.length,
-      verified: verified.length,
-      notVerified: scoped.length - verified.length,
-      verifiedThisWeek: verified.filter(
+      onOnward: onOnward.length,
+      already: scoped.filter((r) => r.status === "verified").length,
+      notVerified: scoped.filter((r) => r.status === "not_verified").length,
+      voting: scoped.filter((r) => r.vote === "voting").length,
+      canVote: scoped.filter((r) => r.status !== "not_verified").length,
+      verifiedThisWeek: onOnward.filter(
         (r) => r.verifiedAt && Date.parse(r.verifiedAt) >= weekAgo,
       ).length,
     };
@@ -84,6 +135,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
       return scoped.filter((r) => r.status !== "not_verified");
     if (filter === "not_verified")
       return scoped.filter((r) => r.status === "not_verified");
+    if (filter === "not_voting") return scoped.filter(needsVote);
     return scoped;
   }, [scoped, filter]);
 
@@ -92,8 +144,12 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   const visible = rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
   const rate =
     totals.referred > 0
-      ? Math.round((totals.verified / totals.referred) * 100)
+      ? Math.round((totals.onOnward / totals.referred) * 100)
       : 0;
+
+  const sinceMs = Date.parse(partner.since);
+  const beforePartnership = (r: PartnerReferral) =>
+    Date.parse(r.joinedAt) < sinceMs;
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -156,16 +212,29 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         </p>
       )}
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section
+        className={`grid grid-cols-2 gap-3 ${votesEnabled ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}
+      >
         <Tile label="People referred" value={totals.referred} />
         <Tile
-          label="Verified"
-          value={totals.verified}
-          note={`${rate}% of referrals`}
+          label="Verified on Onward"
+          value={totals.onOnward}
+          note={`${rate}% of referrals · ${totals.verifiedThisWeek} this week`}
           accent
         />
-        <Tile label="Verified this week" value={totals.verifiedThisWeek} />
+        <Tile
+          label="Already verified"
+          value={totals.already}
+          note="Verified before joining Onward"
+        />
         <Tile label="Not verified yet" value={totals.notVerified} />
+        {votesEnabled && (
+          <Tile
+            label="Voting for Onward"
+            value={totals.voting}
+            note={`of ${totals.canVote} verified on Flow State`}
+          />
+        )}
       </section>
 
       <section className="rounded-3xl border-2 border-indigo/10 bg-white p-5 md:p-6">
@@ -191,7 +260,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         </div>
 
         <div className="mt-4 inline-flex gap-1 rounded-full bg-canvas-warm p-1">
-          {FILTERS.map((f) => (
+          {filters.map((f) => (
             <button
               key={f.key}
               type="button"
@@ -220,7 +289,6 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
           </p>
         ) : (
           <>
-            {/* Phones: one card per person */}
             <ul className="mt-4 flex flex-col gap-2 md:hidden">
               {visible.map((r) => (
                 <li
@@ -235,9 +303,16 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
                       <p className="font-mono text-[11px] text-fg-dim">
                         {r.wallet}
                       </p>
+                      {beforePartnership(r) && <EarlierTag />}
                     </div>
                     <StatusPill status={r.status} />
                   </div>
+                  {votesEnabled && <VotePill vote={r.vote} />}
+                  {votesEnabled && historyText(r.voteHistory, epochs) && (
+                    <p className="mt-1 text-[11px] text-fg-soft">
+                      {historyText(r.voteHistory, epochs)}
+                    </p>
+                  )}
                   <dl className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
                     <Field label="Joined">{fmtDate(r.joinedAt)}</Field>
                     <Field label="Verified">{fmtDate(r.verifiedAt)}</Field>
@@ -254,13 +329,24 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
                     <th className="py-2 pr-4 font-semibold">Wallet</th>
                     <th className="py-2 pr-4 font-semibold">Joined</th>
                     <th className="py-2 pr-4 font-semibold">Status</th>
+                    {votesEnabled && (
+                      <th className="py-2 pr-4 font-semibold">
+                        Flow State vote
+                      </th>
+                    )}
                     <th className="py-2 pr-4 font-semibold">Verified on</th>
                     <th className="py-2 font-semibold">Last active</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible.map((r) => (
-                    <Row key={`${r.wallet}-${r.joinedAt}`} r={r} />
+                    <Row
+                      key={`${r.wallet}-${r.joinedAt}`}
+                      r={r}
+                      earlier={beforePartnership(r)}
+                      showVote={votesEnabled}
+                      epochs={epochs}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -300,9 +386,21 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
 
       <p className="px-1 text-[11.5px] leading-relaxed text-fg-dim">
         &quot;Verified on Onward&quot; means the person completed GoodID
-        verification inside Onward. &quot;Verified&quot; means they were already
-        verified, for example through GoodWallet. Anyone with this link can see
-        this page, so keep it private.
+        verification after joining Onward. These are the referrals that count.
+        &quot;Already verified&quot; means their wallet was verified before they
+        joined, for example through GoodWallet. &quot;Joined before
+        partnership&quot; marks accounts created before you became a partner.
+        {votesEnabled && (
+          <>
+            {" "}
+            Flow State vote is read live from the GoodBuilders council:
+            &quot;Hasn&apos;t voted&quot; can vote now but hasn&apos;t picked
+            Onward; &quot;Not in council yet&quot; needs to open Vote for Onward
+            in the app first. Use the &quot;Hasn&apos;t voted&quot; filter to
+            see who to remind.
+          </>
+        )}{" "}
+        Anyone with this link can see this page, so keep it private.
       </p>
     </div>
   );
@@ -345,10 +443,55 @@ function StatusPill({ status }: { status: PartnerReferralStatus }) {
   );
 }
 
-function Row({ r }: { r: PartnerReferral }) {
+function EarlierTag() {
+  return (
+    <p className="mt-1 inline-flex rounded-full bg-canvas-warm px-2 py-0.5 text-[10.5px] font-bold text-fg-soft">
+      Joined before partnership
+    </p>
+  );
+}
+
+function VotePill({
+  vote,
+  inline = false,
+}: {
+  vote: FlowVoteStatus;
+  inline?: boolean;
+}) {
+  const v = VOTE[vote];
+  if (!v) return inline ? <span className="text-fg-dim">-</span> : null;
+  return (
+    <span
+      className={`${inline ? "" : "mt-2 "}inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${v.className}`}
+    >
+      {v.label}
+    </span>
+  );
+}
+
+function Row({
+  r,
+  earlier,
+  showVote,
+  epochs,
+}: {
+  r: PartnerReferral;
+  earlier: boolean;
+  showVote: boolean;
+  epochs: Epochs;
+}) {
+  const history = historyText(r.voteHistory, epochs);
   return (
     <tr className="border-b border-indigo/5 last:border-0">
-      <td className="py-2.5 pr-4 font-semibold text-indigo">{r.name}</td>
+      <td className="py-2.5 pr-4 font-semibold text-indigo">
+        {r.name}
+        {earlier && (
+          <>
+            <br />
+            <EarlierTag />
+          </>
+        )}
+      </td>
       <td className="py-2.5 pr-4 font-mono text-[11.5px] text-fg-dim">
         {r.wallet}
       </td>
@@ -356,6 +499,16 @@ function Row({ r }: { r: PartnerReferral }) {
       <td className="py-2.5 pr-4">
         <StatusPill status={r.status} />
       </td>
+      {showVote && (
+        <td className="py-2.5 pr-4">
+          <VotePill vote={r.vote} inline />
+          {history && (
+            <p className="mt-1 whitespace-nowrap text-[11px] text-fg-soft">
+              {history}
+            </p>
+          )}
+        </td>
+      )}
       <td className="whitespace-nowrap py-2.5 pr-4">{fmtDate(r.verifiedAt)}</td>
       <td className="whitespace-nowrap py-2.5">{fmtDate(r.lastActiveAt)}</td>
     </tr>
