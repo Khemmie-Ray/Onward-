@@ -84,6 +84,7 @@ export type DbUser = {
   total_g_earned: number;
   current_level: number;
   referral_code: string | null;
+  referred_at: string | null;
   referred_by_user_id: string | null;
   is_verified: boolean | null;
   verified_checked_at: string | null;
@@ -92,6 +93,25 @@ export type DbUser = {
   onward_verify_checked_at: string | null;
   contest_qualified: boolean;
   contest_qualified_at: string | null;
+};
+
+export type ReferralAttemptOutcome =
+  | "attributed"
+  | "unknown_code"
+  | "self"
+  | "already_referred"
+  | "not_eligible"
+  | "error";
+
+export type DbReferralAttempt = {
+  id: number;
+  user_id: string;
+  code: string | null;
+  referrer_id: string | null;
+  source: "signup" | "claim" | "admin";
+  outcome: ReferralAttemptOutcome;
+  note: string | null;
+  created_at: string;
 };
 
 export type DbModule = {
@@ -423,6 +443,13 @@ export type DbPartner = {
 export type Database = {
   public: {
     Tables: {
+      referral_attempts: {
+        Row: DbReferralAttempt;
+        Insert: Omit<DbReferralAttempt, "id" | "created_at"> &
+          Partial<Pick<DbReferralAttempt, "id" | "created_at">>;
+        Update: Partial<DbReferralAttempt>;
+        Relationships: [];
+      };
       users: {
         Row: DbUser;
         Insert: Partial<DbUser> & { wallet_address: string };
@@ -943,6 +970,14 @@ export type Database = {
           gd_transfers: number;
           gd_volume: number;
         }[];
+      };
+      admin_attribute_referral: {
+        Args: {
+          p_user_wallet: string;
+          p_referrer_wallet: string;
+          p_note: string;
+        };
+        Returns: string;
       };
     };
     Enums: {};

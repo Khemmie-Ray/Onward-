@@ -1,36 +1,157 @@
+
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { countUserCompletions } from "@/lib/learn/learn-stats";
+
+export const REFERRAL_CODE_PATTERN = /^[A-Z0-9]{8}$/;
+
+export const REFERRAL_CLAIM_WINDOW_HOURS = 72;
+
+export type ReferralSource = "signup" | "claim" | "admin";
+export type ReferralOutcome =
+  | "attributed"
+  | "unknown_code"
+  | "self"
+  | "already_referred"
+  | "not_eligible"
+  | "error";
+
+export function normalizeReferralCode(
+  raw: string | null | undefined,
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const fromLink = /[?&]ref=([A-Za-z0-9]+)/i.exec(trimmed)?.[1];
+  const code = (fromLink ?? trimmed).toUpperCase();
+  return REFERRAL_CODE_PATTERN.test(code) ? code : null;
+}
+
+export async function findReferrer(code: string) {
+  const { data } = await supabaseAdmin
+    .from("users")
+    .select("id, display_name, referred_by_user_id")
+    .eq("referral_code", code)
+    .maybeSingle();
+  return data;
+}
+
+export async function logReferralAttempt(row: {
+  userId: string;
+  code: string | null;
+  referrerId: string | null;
+  source: ReferralSource;
+  outcome: ReferralOutcome;
+  note?: string;
+}) {
+  const { error } = await supabaseAdmin.from("referral_attempts").insert({
+    user_id: row.userId,
+    code: row.code,
+    referrer_id: row.referrerId,
+    source: row.source,
+    outcome: row.outcome,
+    note: row.note ?? null,
+  });
+  if (error) console.error("[referral] could not log attempt", error.message);
+}
+
+
+export async function logIneligibleReferral(
+  userId: string,
+  rawCode: string,
+  source: ReferralSource,
+  note: string,
+) {
+  const code = normalizeReferralCode(rawCode);
+  const referrer = code ? await findReferrer(code) : null;
+  await logReferralAttempt({
+    userId,
+    code: code ?? rawCode.trim().slice(0, 64),
+    referrerId: referrer && referrer.id !== userId ? referrer.id : null,
+    source,
+    outcome: "not_eligible",
+    note,
+  });
+}
 
 export async function attributeReferral(
   newUserId: string,
   referralCode: string | null,
-): Promise<{ attributed: boolean }> {
-  if (!referralCode?.trim()) return { attributed: false };
+  source: ReferralSource = "signup",
+): Promise<{
+  attributed: boolean;
+  outcome: ReferralOutcome;
+  referrerName: string | null;
+}> {
+  const code = normalizeReferralCode(referralCode);
+  if (!code) {
+    if (referralCode?.trim()) {
+      await logReferralAttempt({
+        userId: newUserId,
+        code: referralCode.trim().slice(0, 64),
+        referrerId: null,
+        source,
+        outcome: "unknown_code",
+        note: "not a valid code format",
+      });
+      return { attributed: false, outcome: "unknown_code", referrerName: null };
+    }
+    return { attributed: false, outcome: "unknown_code", referrerName: null };
+  }
 
-  const { data: referrer } = await supabaseAdmin
+  const referrer = await findReferrer(code);
+  const log = (outcome: ReferralOutcome, note?: string) =>
+    logReferralAttempt({
+      userId: newUserId,
+      code,
+      referrerId: referrer?.id ?? null,
+      source,
+      outcome,
+      note,
+    });
+
+  if (!referrer) {
+    await log("unknown_code");
+    return { attributed: false, outcome: "unknown_code", referrerName: null };
+  }
+  if (referrer.id === newUserId) {
+    await log("self");
+    return { attributed: false, outcome: "self", referrerName: null };
+  }
+  // Two people can't refer each other.
+  if (referrer.referred_by_user_id === newUserId) {
+    await log("not_eligible", "referrer was invited by this user");
+    return { attributed: false, outcome: "not_eligible", referrerName: null };
+  }
+
+  // Only attaches if still empty, so a race can't overwrite a referrer.
+  const { data: updated, error } = await supabaseAdmin
     .from("users")
-    .select("id")
-    .eq("referral_code", referralCode.trim().toUpperCase())
-    .maybeSingle();
-
-  if (!referrer) return { attributed: false };
-
-  if (referrer.id === newUserId) return { attributed: false };
-
-  const { data: existing } = await supabaseAdmin
-    .from("users")
-    .select("referred_by_user_id")
+    .update({
+      referred_by_user_id: referrer.id,
+      referred_at: new Date().toISOString(),
+    })
     .eq("id", newUserId)
-    .single();
+    .is("referred_by_user_id", null)
+    .select("id");
 
-  if (existing?.referred_by_user_id) return { attributed: false };
+  if (error) {
+    await log("error", error.message.slice(0, 200));
+    return { attributed: false, outcome: "error", referrerName: null };
+  }
+  if (!updated || updated.length === 0) {
+    await log("already_referred");
+    return {
+      attributed: false,
+      outcome: "already_referred",
+      referrerName: null,
+    };
+  }
 
-  await supabaseAdmin
-    .from("users")
-    .update({ referred_by_user_id: referrer.id })
-    .eq("id", newUserId);
-
-  return { attributed: true };
+  await log("attributed");
+  return {
+    attributed: true,
+    outcome: "attributed",
+    referrerName: referrer.display_name ?? null,
+  };
 }
 
 export async function maybeAwardReferralBonus(

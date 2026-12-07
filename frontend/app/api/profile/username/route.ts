@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { getAuthedAddress } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isValidAvatarId } from "@/constants/avatars";
-import { attributeReferral } from "@/lib/server/referral";
+import {
+  attributeReferral,
+  logIneligibleReferral,
+} from "@/lib/server/referral";
 
 const NAME_REGEX = /^[a-zA-Z0-9_-]+$/;
 
@@ -22,7 +25,7 @@ export async function POST(request: Request) {
   if (!body) {
     return NextResponse.json(
       { error: "Invalid request body" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -41,27 +44,24 @@ export async function POST(request: Request) {
   if (isFirstTime && !name) {
     return NextResponse.json(
       { error: "Display name is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
   if (isFirstTime && !avatarId) {
-    return NextResponse.json(
-      { error: "Avatar is required" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Avatar is required" }, { status: 400 });
   }
 
   if (name !== undefined && name !== null) {
     if (name.length < 2 || name.length > 20) {
       return NextResponse.json(
         { error: "Display name must be 2–20 characters" },
-        { status: 400 }
+        { status: 400 },
       );
     }
     if (!NAME_REGEX.test(name)) {
       return NextResponse.json(
         { error: "Letters, numbers, _ or - only" },
-        { status: 400 }
+        { status: 400 },
       );
     }
   }
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   if (avatarId && !isValidAvatarId(avatarId)) {
     return NextResponse.json(
       { error: "Invalid avatar selection" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
       if (error.code === "23505") {
         return NextResponse.json(
           { error: "Name is already taken" },
-          { status: 409 }
+          { status: 409 },
         );
       }
       console.error("[profile/username] update failed:", error);
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       if (error.code === "23505") {
         return NextResponse.json(
           { error: "Name is already taken" },
-          { status: 409 }
+          { status: 409 },
         );
       }
       console.error("[profile/username] insert failed:", error);
@@ -122,15 +122,28 @@ export async function POST(request: Request) {
     userId = inserted?.id ?? null;
   }
 
-  let referralAttributed = false;
-  if (userId && referralCode) {
-    try {
-      const result = await attributeReferral(userId, referralCode);
-      referralAttributed = result.attributed;
-    } catch (err) {
-      console.error("[profile/username] referral attribution failed:", err);
+  let referral: Awaited<ReturnType<typeof attributeReferral>> | null = null;
+  if (userId && referralCode?.trim()) {
+    if (isFirstTime) {
+      try {
+        referral = await attributeReferral(userId, referralCode, "signup");
+      } catch (err) {
+        console.error("[profile/username] referral attribution failed:", err);
+      }
+    } else {
+      await logIneligibleReferral(
+        userId,
+        referralCode,
+        "signup",
+        "account already set up",
+      );
     }
   }
 
-  return NextResponse.json({ ok: true, referral_attributed: referralAttributed });
+  return NextResponse.json({
+    ok: true,
+    referral_attributed: referral?.attributed ?? false,
+    referral_outcome: referral?.outcome ?? null,
+    referred_by: referral?.referrerName ?? null,
+  });
 }

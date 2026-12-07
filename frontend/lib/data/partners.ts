@@ -1,3 +1,4 @@
+// frontend/lib/data/partners.ts
 import { getAddress, isAddress, type Address } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isVerifiedOnchain } from "@/lib/onchain/identity";
@@ -36,6 +37,14 @@ export type PartnerReferral = {
   voteHistory: FlowVoteHistory | null;
 };
 
+/** Someone who used the partner's code but couldn't be counted, and why. */
+export type PartnerMissedReferral = {
+  name: string;
+  wallet: string; // shortened
+  triedAt: string;
+  reason: string;
+};
+
 export type PartnerStats = {
   // wallet is the partner's own full address, so they can confirm the page is theirs.
   partner: {
@@ -43,8 +52,11 @@ export type PartnerStats = {
     wallet: string;
     label: string | null;
     since: string;
+    referralCode: string | null;
   };
   referrals: PartnerReferral[];
+  /** Code used but not counted (account already existed, already invited, ...). */
+  missed: PartnerMissedReferral[];
   /** False until Onward's Flow State recipient is set: the vote column is hidden. */
   votesEnabled: boolean;
   /** Epochs configured (FLOW_EPOCHS), how many in the season, how many started. */
@@ -81,7 +93,7 @@ export async function loadPartnerByToken(
 
   const { data: owner } = await supabaseAdmin
     .from("users")
-    .select("display_name, wallet_address")
+    .select("display_name, wallet_address, referral_code")
     .eq("id", partner.user_id)
     .maybeSingle();
 
@@ -146,8 +158,10 @@ export async function loadPartnerByToken(
       wallet: owner?.wallet_address ?? "",
       label: partner.label,
       since: partner.added_at,
+      referralCode: owner?.referral_code ?? null,
     },
     referrals,
+    missed: await loadMissedReferrals(partner.user_id),
     votesEnabled: flowVotesEnabled,
     epochs: {
       configured: FLOW_EPOCHS.length > 0,
@@ -158,10 +172,56 @@ export async function loadPartnerByToken(
   };
 }
 
-/**
- * Re-checks GoodID for the partner's unverified referrals that haven't been
- * checked in the last hour, a few at a time. Never throws.
- */
+const MISSED_REASON: Record<string, string> = {
+  already_referred: "Was already invited by someone else",
+  not_eligible: "Had an Onward account before using your code",
+  error: "Failed on our side. We're looking into it",
+};
+
+async function loadMissedReferrals(
+  partnerId: string,
+): Promise<PartnerMissedReferral[]> {
+  const { data: attempts, error } = await supabaseAdmin
+    .from("referral_attempts")
+    .select("user_id, outcome, note, created_at")
+    .eq("referrer_id", partnerId)
+    .neq("outcome", "attributed")
+    .neq("outcome", "self")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    console.error("[partners] referral_attempts read failed", error.message);
+    return [];
+  }
+
+  const latest = new Map<string, NonNullable<typeof attempts>[number]>();
+  for (const a of attempts ?? [])
+    if (!latest.has(a.user_id)) latest.set(a.user_id, a);
+  if (latest.size === 0) return [];
+
+  const { data: people } = await supabaseAdmin
+    .from("users")
+    .select("id, display_name, wallet_address, referred_by_user_id")
+    .in("id", [...latest.keys()]);
+
+  return (people ?? [])
+    .filter((u) => u.referred_by_user_id !== partnerId)
+    .map((u) => {
+      const a = latest.get(u.id)!;
+      const reason =
+        a.outcome === "not_eligible" && a.note === "after the claim window"
+          ? "Added your code after the 3-day window"
+          : (MISSED_REASON[a.outcome] ?? "Couldn't be linked");
+      return {
+        name: u.display_name?.trim() || "Unnamed learner",
+        wallet: shortWallet(u.wallet_address),
+        triedAt: a.created_at,
+        reason,
+      };
+    })
+    .sort((x, y) => Date.parse(y.triedAt) - Date.parse(x.triedAt));
+}
+
 async function refreshStaleVerifications(partnerId: string) {
   const cutoff = new Date(Date.now() - RECHECK_AFTER_MS).toISOString();
   const { data: stale } = await supabaseAdmin
@@ -179,7 +239,7 @@ async function refreshStaleVerifications(partnerId: string) {
       try {
         verified = await isVerifiedOnchain(next.wallet_address as Address);
       } catch {
-        continue; // RPC failed: leave the row as it is and try next visit
+        continue; 
       }
       await supabaseAdmin
         .from("users")
@@ -208,11 +268,6 @@ const LAST_AUTHENTICATED_ABI = [
   },
 ] as const;
 
-/**
- * Verified referrals with no verification date get one from GoodID's
- * lastAuthenticated, so the "Verified on" column isn't blank. Only fills
- * empty dates (never moves one that is set), a few per load. Never throws.
- */
 async function fillMissingVerifiedDates(partnerId: string) {
   try {
     const { data: missing } = await supabaseAdmin
