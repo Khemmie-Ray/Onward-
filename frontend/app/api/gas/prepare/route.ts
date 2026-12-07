@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { ensureGas } from "@/lib/onchain/faucet";
+import { logGasTopup, parseGasPurpose } from "@/lib/server/gas-log";
 
 export async function POST(request: Request) {
   const auth = await requireCompletedProfile(request);
@@ -12,8 +13,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No wallet on file" }, { status: 400 });
   }
 
+  const body = (await request.json().catch(() => null)) as {
+    purpose?: unknown;
+  } | null;
+  const purpose = parseGasPurpose(body?.purpose);
+  const wallet = user.wallet_address as Address;
+
   try {
-    const result = await ensureGas(user.wallet_address as Address);
+    const result = await ensureGas(wallet);
+    await logGasTopup({ userId: user.id, wallet, purpose, result });
 
     return NextResponse.json({
       ready: result.ready,
@@ -24,7 +32,14 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error("[gas/prepare] failed", err);
-    // Honest failure: not ready. Caller must not proceed.
+    await logGasTopup({
+      userId: user.id,
+      wallet,
+      purpose,
+      result: null,
+      error: err instanceof Error ? err.message : String(err),
+    });
+   
     return NextResponse.json(
       {
         ready: false,
