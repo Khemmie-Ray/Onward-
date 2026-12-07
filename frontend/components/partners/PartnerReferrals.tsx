@@ -2,10 +2,17 @@
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+} from "lucide-react";
 import type {
   FlowVoteHistory,
   FlowVoteStatus,
+  PartnerMissedReferral,
   PartnerReferral,
   PartnerReferralStatus,
   PartnerStats,
@@ -103,7 +110,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [page, setPage] = useState(0);
 
-  const { partner, referrals, checkedAt, votesEnabled, epochs } = stats;
+  const { partner, referrals, missed, checkedAt, votesEnabled, epochs } = stats;
   const filters = votesEnabled ? [...FILTERS, VOTE_FILTER] : FILTERS;
 
   const scoped = useMemo(
@@ -146,7 +153,6 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     totals.referred > 0
       ? Math.round((totals.onOnward / totals.referred) * 100)
       : 0;
-
   const sinceMs = Date.parse(partner.since);
   const beforePartnership = (r: PartnerReferral) =>
     Date.parse(r.joinedAt) < sinceMs;
@@ -174,6 +180,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
           })}{" "}
           UTC
         </p>
+        {partner.referralCode && <InviteBox code={partner.referralCode} />}
       </section>
 
       <div
@@ -384,6 +391,8 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         )}
       </section>
 
+      {missed.length > 0 && <MissedList missed={missed} />}
+
       <p className="px-1 text-[11.5px] leading-relaxed text-fg-dim">
         &quot;Verified on Onward&quot; means the person completed GoodID
         verification after joining Onward. These are the referrals that count.
@@ -403,6 +412,93 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         Anyone with this link can see this page, so keep it private.
       </p>
     </div>
+  );
+}
+
+function InviteBox({ code }: { code: string }) {
+  const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const link = `https://onwardlearn.app/?ref=${code}`;
+  const copy = async (what: "code" | "link") => {
+    try {
+      await navigator.clipboard.writeText(what === "code" ? code : link);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 1600);
+    } catch {
+      // clipboard blocked: the code is on screen to copy by hand
+    }
+  };
+  return (
+    <div className="mt-5 rounded-2xl bg-paper/10 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-mint">
+          Your invite code
+        </span>
+        <span className="font-mono text-[16px] font-bold tracking-[0.12em]">
+          {code}
+        </span>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {(["code", "link"] as const).map((what) => (
+          <button
+            key={what}
+            type="button"
+            onClick={() => copy(what)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1.5 text-[12px] font-bold text-indigo transition hover:bg-paper/90 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-mint"
+          >
+            {copied === what ? (
+              <Check size={13} strokeWidth={2.8} />
+            ) : (
+              <Copy size={13} strokeWidth={2.5} />
+            )}
+            {copied === what
+              ? "Copied"
+              : what === "code"
+                ? "Copy code"
+                : "Copy link"}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-[12px] leading-relaxed text-paper/70">
+        If someone opens your link inside WhatsApp, Telegram or X, the link can
+        get lost when they sign in. Ask them to type your code on the sign-up
+        screen, or under &quot;Who invited you?&quot; on their profile within 3
+        days of joining.
+      </p>
+    </div>
+  );
+}
+
+function MissedList({ missed }: { missed: PartnerMissedReferral[] }) {
+  return (
+    <section className="rounded-4xl border-2 border-indigo/10 bg-white p-5 md:p-6">
+      <h2 className="font-display text-[18px] font-bold text-indigo">
+        Used your code but not counted
+      </h2>
+      <p className="mt-1 text-[12.5px] text-fg-soft">
+        These people entered your code, but it couldn&apos;t be linked to them.
+        The reason is shown for each.
+      </p>
+      <ul className="mt-4 flex flex-col divide-y divide-indigo/10">
+        {missed.map((m) => (
+          <li
+            key={`${m.wallet}-${m.triedAt}`}
+            className="flex flex-col gap-1 py-3 md:flex-row md:items-center md:justify-between md:gap-4"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-[14px] font-semibold text-indigo">
+                {m.name}
+              </p>
+              <p className="font-mono text-[11.5px] text-fg-soft">
+                {m.wallet} · {fmtDate(m.triedAt)}
+              </p>
+            </div>
+            <span className="inline-flex self-start rounded-full bg-canvas-warm px-2.5 py-1 text-[11px] font-bold text-fg-soft md:self-auto">
+              {m.reason}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
