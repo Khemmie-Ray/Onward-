@@ -114,6 +114,35 @@ export type DbReferralAttempt = {
   created_at: string;
 };
 
+export type GasTopupOutcome =
+  | "already_sufficient"
+  | "topped"
+  | "faucet_declined"
+  | "faucet_failed"
+  | "error";
+
+export type DbGasTopup = {
+  id: number;
+  user_id: string;
+  wallet: string;
+  purpose:
+    | "claim"
+    | "welcome"
+    | "vote"
+    | "stake"
+    | "ubi"
+    | "freeze"
+    | "restore"
+    | "other";
+  outcome: GasTopupOutcome;
+  detail: string | null;
+  balance_before: string | null;
+  balance_after: string | null;
+  tx_hash: string | null;
+  ready: boolean;
+  created_at: string;
+};
+
 export type DbModule = {
   id: string;
   slug: string;
@@ -842,6 +871,13 @@ export type Database = {
         Update: Partial<DbPartner>;
         Relationships: [];
       };
+      gas_topups: {
+        Row: DbGasTopup;
+        Insert: Omit<DbGasTopup, "id" | "created_at"> &
+          Partial<Pick<DbGasTopup, "id" | "created_at">>;
+        Update: Partial<DbGasTopup>;
+        Relationships: [];
+      };
     };
     Views: {};
     Functions: {
@@ -896,6 +932,10 @@ export type Database = {
       analytics_onboarded_users: {
         Args: { p_start: string };
         Returns: { cohort_date: string | null; onboarded_users: number }[];
+      };
+      analytics_active_wallets: {
+        Args: { p_start: string };
+        Returns: { block_date: string | null; active_wallets: number }[];
       };
       add_partner: {
         Args: { p_wallet: string; p_label?: string | null };
