@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { REFERRAL_CLAIM_WINDOW_HOURS } from "@/lib/server/referral";
 
 export async function GET(request: Request) {
   const auth = await requireAuth(request);
@@ -9,9 +10,24 @@ export async function GET(request: Request) {
 
   const { data: me } = await supabaseAdmin
     .from("users")
-    .select("referral_code")
+    .select("referral_code, created_at, referred_by_user_id")
     .eq("id", user.id)
     .single();
+
+  let invitedBy: string | null = null;
+  let claimUntil: string | null = null;
+  if (me?.referred_by_user_id) {
+    const { data: inviter } = await supabaseAdmin
+      .from("users")
+      .select("display_name")
+      .eq("id", me.referred_by_user_id)
+      .maybeSingle();
+    invitedBy = inviter?.display_name ?? "an Onward user";
+  } else if (me?.created_at) {
+    const deadline =
+      Date.parse(me.created_at) + REFERRAL_CLAIM_WINDOW_HOURS * 60 * 60 * 1000;
+    if (Date.now() < deadline) claimUntil = new Date(deadline).toISOString();
+  }
 
   const { count: totalReferred } = await supabaseAdmin
     .from("users")
@@ -35,5 +51,7 @@ export async function GET(request: Request) {
     total_referred: totalReferred ?? 0,
     qualified_referrals: qualifiedReferrals,
     referral_points_earned: referralPointsEarned,
+    invited_by: invitedBy,
+    claim_until: claimUntil,
   });
 }
