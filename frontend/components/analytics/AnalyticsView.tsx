@@ -16,8 +16,7 @@ type Point = { date: string; value: number };
 
 function weekStart(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
-  const offset = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - offset);
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay());
   return d.toISOString().slice(0, 10);
 }
 
@@ -95,20 +94,27 @@ export async function AnalyticsView({ view }: { view: View }) {
 
   const wlByDate = new Map(data.whitelistedDaily.map((d) => [d.date, d.count]));
   const obByDate = new Map(data.onboardedDaily.map((d) => [d.date, d.count]));
+  // Every day with activity in the range, newest first.
   const tableDays = data.daily;
 
   const tiles = [
     {
       label: "Onboarded users",
       value: whole.format(data.totals.onboardedUsers),
-      note: "Verified with GoodID, then used Onward within 24 hours",
+      note: "First used Onward within 24 hours of GoodID verification",
       accent: "bg-mint",
     },
     {
       label: "Verified active users",
       value: whole.format(data.totals.whitelistedUsers),
-      note: "GoodID-verified wallets that used Onward's contracts",
+      note: "Active wallets that are GoodID verified",
       accent: "bg-mustard",
+    },
+    {
+      label: "Active wallets",
+      value: whole.format(data.totals.activeWallets),
+      note: `Sent a transaction to Onward's contracts ${period}`,
+      accent: "bg-indigo/30",
     },
     {
       label: "Transactions",
@@ -119,13 +125,13 @@ export async function AnalyticsView({ view }: { view: View }) {
     {
       label: "G$ volume",
       value: gd(data.totals.gdVolume),
-      note: `${whole.format(data.totals.gdTransfers)} G$ transfers in and out`,
+      note: `${whole.format(data.totals.gdTransfers)} G$ transfers with user wallets`,
       accent: "bg-forest",
     },
     {
       label: "G$ net flow",
       value: gd(data.totals.gdNetFlow),
-      note: "G$ into the contracts minus G$ paid out",
+      note: "G$ from user wallets minus G$ paid to them",
       accent: "bg-terracotta",
     },
   ];
@@ -207,13 +213,11 @@ export async function AnalyticsView({ view }: { view: View }) {
           })}
         </nav>
 
-        <section className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          {tiles.map((t, i) => (
+        <section className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {tiles.map((t) => (
             <div
               key={t.label}
-              className={`flex flex-col rounded-3xl border-2 border-indigo/10 bg-white p-5 ${
-                i === 0 ? "col-span-2 md:col-span-1" : ""
-              }`}
+              className="flex flex-col rounded-3xl border-2 border-indigo/10 bg-white p-5"
             >
               <span
                 aria-hidden
@@ -243,7 +247,7 @@ export async function AnalyticsView({ view }: { view: View }) {
           />
           <DailyBars
             title="G$ volume"
-            caption={`G$ moved in and out, per ${volumeChart.unit}`}
+            caption={`G$ moved with user wallets, per ${volumeChart.unit}`}
             points={volumeChart.points}
             unit={volumeChart.unit}
             format={gd}
@@ -262,7 +266,7 @@ export async function AnalyticsView({ view }: { view: View }) {
           />
           <DailyBars
             title="Onboarded users"
-            caption={`By the ${obChart.unit} they verified`}
+            caption={`By the ${obChart.unit} of their first transaction`}
             points={obChart.points}
             unit={obChart.unit}
             format={(n) => whole.format(n)}
@@ -305,22 +309,32 @@ export async function AnalyticsView({ view }: { view: View }) {
               <div>
                 <dt className="font-bold">G$ volume and net flow</dt>
                 <dd className="text-fg-soft">
-                  All G$ transfers into and out of the contracts. Net flow is G$
-                  in minus G$ out.
+                  G$ transfers between the contracts and people&apos;s wallets,
+                  in either direction. Transfers with other smart contracts,
+                  such as an exchange, are left out. Net flow is G$ in minus G$
+                  out.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-bold">Active wallets</dt>
+                <dd className="text-fg-soft">
+                  Personal wallets that sent a transaction to the contracts.
+                  Receiving G$ alone doesn&apos;t count. Contract wallets are
+                  left out.
                 </dd>
               </div>
               <div>
                 <dt className="font-bold">Verified active users</dt>
                 <dd className="text-fg-soft">
-                  Personal wallets that used the contracts and were GoodID
-                  verified before they did. Contract wallets are left out.
+                  Active wallets that are GoodID verified today.
                 </dd>
               </div>
               <div>
                 <dt className="font-bold">Onboarded users</dt>
                 <dd className="text-fg-soft">
-                  Wallets verified with GoodID {period} that used Onward&apos;s
-                  contracts within 24 hours of verifying.
+                  Wallets whose first transaction with Onward&apos;s contracts
+                  came within 24 hours after GoodID verification. A wallet that
+                  used Onward before verifying doesn&apos;t count.
                 </dd>
               </div>
             </dl>
