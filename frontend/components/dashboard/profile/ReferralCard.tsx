@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Gift, Users } from "lucide-react";
+import { Check, Copy, Gift, UserCheck, Users } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 
 type ReferralData = {
@@ -9,12 +9,17 @@ type ReferralData = {
   total_referred: number;
   qualified_referrals: number;
   referral_points_earned: number;
+  invited_by: string | null;
+  claim_until: string | null;
 };
 
 export function ReferralCard() {
   const authFetch = useAuthFetch();
   const [data, setData] = useState<ReferralData | null>(null);
   const [copied, setCopied] = useState(false);
+  const [code, setCode] = useState("");
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -25,7 +30,7 @@ export function ReferralCard() {
         const json = (await res.json()) as ReferralData;
         if (!cancelled) setData(json);
       } catch {
-        // silent — card just won't render its data
+        // silent: card just won't render its data
       }
     })();
     return () => {
@@ -34,6 +39,36 @@ export function ReferralCard() {
   }, [authFetch]);
 
   if (!data?.referral_code) return null;
+
+  const handleClaim = async () => {
+    if (!code.trim() || claiming) return;
+    setClaiming(true);
+    setClaimError(null);
+    try {
+      const res = await authFetch("/api/referral/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        referred_by?: string | null;
+      };
+      if (!res.ok) {
+        setClaimError(json.error ?? "Something went wrong. Please try again.");
+        return;
+      }
+      setData({
+        ...data,
+        invited_by: json.referred_by ?? "an Onward user",
+        claim_until: null,
+      });
+    } catch {
+      setClaimError("Something went wrong. Please try again.");
+    } finally {
+      setClaiming(false);
+    }
+  };
 
   const referralLink = `https://onwardlearn.app/?ref=${data.referral_code}`;
 
@@ -81,6 +116,58 @@ export function ReferralCard() {
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
+
+        {data.claim_until && !data.invited_by && (
+          <div className="mb-4 rounded-xl bg-paper/60 p-3">
+            <label
+              htmlFor="claim-code"
+              className="text-[9px] font-bold uppercase tracking-[0.12em] text-indigo/60"
+            >
+              Who invited you?
+            </label>
+            <p className="mt-0.5 text-[12px] text-indigo/70">
+              Enter their code so they get credit. You can do this until{" "}
+              {new Date(data.claim_until).toLocaleString(undefined, {
+                weekday: "short",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+              .
+            </p>
+            <div className="mt-2 flex gap-2">
+              <input
+                id="claim-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="e.g. 7KQ2M9XA"
+                maxLength={64}
+                autoComplete="off"
+                className="min-w-0 flex-1 rounded-lg border border-indigo/15 bg-paper px-3 py-2 text-[12px] font-semibold tracking-[0.08em] text-indigo outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-indigo/40 focus-visible:border-indigo"
+              />
+              <button
+                onClick={handleClaim}
+                disabled={!code.trim() || claiming}
+                className="shrink-0 rounded-lg bg-indigo px-3 py-2 text-[12px] font-bold text-cream transition hover:bg-indigo/90 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:bg-indigo/40"
+              >
+                {claiming ? "Adding…" : "Add"}
+              </button>
+            </div>
+            {claimError && (
+              <p className="mt-1.5 text-[12px] text-terracotta">{claimError}</p>
+            )}
+          </div>
+        )}
+
+        {data.invited_by && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl bg-paper/60 px-3 py-2 text-[12px] font-semibold text-indigo">
+            <UserCheck
+              size={14}
+              strokeWidth={2.5}
+              className="shrink-0 text-indigo/70"
+            />
+            Invited by @{data.invited_by}
+          </div>
+        )}
 
         <div className="flex gap-3">
           <div className="flex-1 bg-paper/60 rounded-xl p-3">

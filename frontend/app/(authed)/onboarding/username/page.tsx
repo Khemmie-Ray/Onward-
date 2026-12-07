@@ -1,7 +1,7 @@
 "use client";
 
 import { HOME_ROUTE } from "@/lib/nav/routes";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
@@ -13,13 +13,27 @@ import {
   AvailabilityMessage,
 } from "@/components/dashboard/onboarding/Avalability";
 import { useOnwardLogout } from "@/hooks/useOnwardLogout";
-import { LogOut, ArrowRight, Target, Star, Flag } from "lucide-react";
+import { LogOut, ArrowRight, Target, Star, Flag, Gift } from "lucide-react";
 
 type AvailabilityState =
   | { status: "idle" }
   | { status: "checking" }
   | { status: "available"; current?: boolean }
   | { status: "unavailable"; reason: string };
+
+type CodeCheck =
+  | { code: string; valid: true; name: string }
+  | { code: string; valid: false; reason: string };
+
+
+function readStoredRef() {
+  try {
+    return localStorage.getItem("onward_ref") ?? "";
+  } catch {
+    return "";
+  }
+}
+const subscribeNoop = () => () => {};
 
 export default function OnboardingUsernamePage() {
   const router = useRouter();
@@ -34,6 +48,17 @@ export default function OnboardingUsernamePage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const storedRef = useSyncExternalStore(
+    subscribeNoop,
+    readStoredRef,
+    () => "",
+  );
+  const [typedRef, setTypedRef] = useState<string | null>(null);
+  const refCode = (typedRef ?? storedRef).trim().toUpperCase();
+  const [codeCheck, setCodeCheck] = useState<CodeCheck | null>(null);
+  const currentCheck =
+    codeCheck && codeCheck.code === refCode ? codeCheck : null;
 
   const handleDisconnect = async () => {
     await logout();
@@ -73,6 +98,24 @@ export default function OnboardingUsernamePage() {
     return () => clearTimeout(handle);
   }, [name, checkAvailability]);
 
+  useEffect(() => {
+    if (!refCode) return;
+    const handle = setTimeout(async () => {
+      try {
+        const res = await authFetch(
+          `/api/referral/check?code=${encodeURIComponent(refCode)}`,
+        );
+        const data = (await res.json()) as
+          | { valid: true; name: string }
+          | { valid: false; reason: string };
+        setCodeCheck({ code: refCode, ...data });
+      } catch {
+        // leave unchecked; the server still validates on submit
+      }
+    }, 400);
+    return () => clearTimeout(handle);
+  }, [refCode, authFetch]);
+
   const canSubmit =
     availability.status === "available" &&
     selectedAvatar !== null &&
@@ -89,10 +132,7 @@ export default function OnboardingUsernamePage() {
         body: JSON.stringify({
           display_name: name.trim(),
           avatar_id: selectedAvatar,
-          referral_code:
-            typeof window !== "undefined"
-              ? localStorage.getItem("onward_ref")
-              : null,
+          referral_code: refCode || null,
         }),
       });
       if (!res.ok) {
@@ -101,8 +141,10 @@ export default function OnboardingUsernamePage() {
         setSubmitting(false);
         return;
       }
-      if (typeof window !== "undefined") {
+      try {
         localStorage.removeItem("onward_ref");
+      } catch {
+        // storage blocked, nothing to clear
       }
       await queryClient.refetchQueries({ queryKey: ["me", "status"] });
       router.replace(HOME_ROUTE);
@@ -185,6 +227,43 @@ export default function OnboardingUsernamePage() {
                 />
               ))}
             </div>
+          </div>
+
+          <div className="mt-8">
+            <label
+              htmlFor="referral-code"
+              className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-fg-soft"
+            >
+              <Gift size={13} /> Invite code
+              <span className="font-semibold normal-case tracking-normal text-fg-soft/70">
+                (optional)
+              </span>
+            </label>
+            <input
+              id="referral-code"
+              type="text"
+              value={typedRef ?? storedRef}
+              onChange={(e) => setTypedRef(e.target.value.toUpperCase())}
+              placeholder="e.g. 7KQ2M9XA"
+              maxLength={64}
+              autoComplete="off"
+              className="w-full rounded-xl border-2 border-indigo/15 bg-white px-4 py-3 font-semibold tracking-[0.08em] text-indigo outline-none transition placeholder:font-normal placeholder:tracking-normal placeholder:text-fg-soft/60 focus:border-indigo"
+            />
+            {refCode && currentCheck?.valid && (
+              <p className="mt-2 text-sm font-semibold text-forest">
+                Invited by @{currentCheck.name}
+              </p>
+            )}
+            {refCode && currentCheck && !currentCheck.valid && (
+              <p className="mt-2 text-sm text-terracotta">
+                {currentCheck.reason}
+              </p>
+            )}
+            {!refCode && (
+              <p className="mt-2 text-xs text-fg-soft">
+                Did a friend invite you? Enter their code so they get credit.
+              </p>
+            )}
           </div>
 
           {submitError && (

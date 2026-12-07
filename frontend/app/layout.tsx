@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, Sora } from "next/font/google";
 import "./globals.css";
 import Providers from "@/contexts/Providers";
 import { Toaster } from "sonner";
+import { ReferralCapture } from "@/components/shared/ReferralCapture";
 
 const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
@@ -38,6 +39,7 @@ export default async function RootLayout({
       <body className="bg-canvas text-fg mx-auto w-full max-w-387.5">
         <Providers>
           <Toaster richColors position="top-center" />
+          <ReferralCapture />
           <div>
           {children}
           </div>
