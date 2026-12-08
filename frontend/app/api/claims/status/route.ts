@@ -2,12 +2,19 @@ import { NextResponse } from "next/server";
 import type { Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getClaimableNow } from "@/lib/onchain/claims";
+import { getClaimableNow, getReserveG } from "@/lib/onchain/claims";
+import { sweepExpiredVouchers } from "@/lib/server/user-claims";
+
+const MIN_TIER_G = 100;
 
 export async function GET(request: Request) {
   const auth = await requireCompletedProfile(request);
   if ("error" in auth) return auth.error;
   const { user } = auth;
+
+  await sweepExpiredVouchers(user.id).catch((err) =>
+    console.error("[claims/status] sweep failed", err),
+  );
 
   const { data: balanceRow } = await supabaseAdmin
     .from("user_points")
@@ -27,8 +34,11 @@ export async function GET(request: Request) {
     }
   }
 
+  const reserveG = await getReserveG();
+
   return NextResponse.json({
     points_balance: pointsBalance,
-    claimable_g: claimableG, // ceiling from caps + reserve, whole G$
+    reserve_low: reserveG !== null && reserveG < MIN_TIER_G,
+    claimable_g: claimableG, 
   });
 }

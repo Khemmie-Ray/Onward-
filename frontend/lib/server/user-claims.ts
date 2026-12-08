@@ -1,13 +1,18 @@
+// frontend/lib/server/user-claims.ts
 import type { Address, Hex } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { awardPoints } from "@/lib/server/point";
 import {
+  SentButUnconfirmedError,
   checkClaimsTx,
+  getClaimableNow,
+  getReserveBalance,
   isClaimSettled,
   makeClaimId,
   settleClaim,
   signClaimVoucher,
 } from "@/lib/onchain/claims";
+import { publicClient } from "@/lib/onchain/badges";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 import type { DbPointClaim } from "@/lib/supabase/types";
 
@@ -32,16 +37,31 @@ export function friendlyClaimError(message: string): string {
 }
 
 export async function refundClaim(row: DbPointClaim, reason: string) {
-  await awardPoints({
-    userId: row.user_id,
-    delta: row.points_claimed,
-    source: "claim_refund",
-    referenceId: `${row.claim_id}:refund`,
-    metadata: { claim_row_id: row.id, reason },
-  });
+  const { data: deducted } = await supabaseAdmin
+    .from("point_transactions")
+    .select("id")
+    .eq("user_id", row.user_id)
+    .eq("source", "claim_redemption")
+    .eq("reference_id", row.claim_id ?? "")
+    .limit(1);
+  if (deducted?.length) {
+    await awardPoints({
+      userId: row.user_id,
+      delta: row.points_claimed,
+      source: "claim_refund",
+      referenceId: `${row.claim_id}:refund`,
+      metadata: { claim_row_id: row.id, reason },
+    });
+  }
   await supabaseAdmin
     .from("point_claims")
-    .update({ status: "failed", error_message: reason.slice(0, 300) })
+    .update({
+      status: "failed",
+      error_message: (deducted?.length
+        ? reason
+        : `${reason} (no points had been taken)`
+      ).slice(0, 300),
+    })
     .eq("id", row.id);
 }
 
@@ -62,7 +82,7 @@ async function markConfirmed(
     .eq("id", row.id)
     .neq("status", "confirmed")
     .select("id");
-  
+
   if (!updated?.length) return;
   const { data: u } = await supabaseAdmin
     .from("users")
@@ -75,36 +95,80 @@ async function markConfirmed(
     .eq("id", row.user_id);
 }
 
+// A signer-sent claim can sit in the mempool; give it time before refunding.
+const SIGNER_WAIT_MS = 30 * 60 * 1000;
+// No tx hash recorded (the request died mid-way): wait longer to be safe.
+const NO_HASH_WAIT_MS = 2 * 60 * 60 * 1000;
+
+async function txState(hash: Hex): Promise<"mined" | "pending" | "unknown"> {
+  try {
+    await publicClient.getTransactionReceipt({ hash });
+    return "mined";
+  } catch {
+    // not mined yet, or never existed
+  }
+  try {
+    await publicClient.getTransaction({ hash });
+    return "pending";
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function sweepExpiredVouchers(userId?: string) {
+  const now = Date.now();
   let q = supabaseAdmin
     .from("point_claims")
     .select("*")
-    .eq("mode", "user")
     .in("status", ["pending", "submitted"])
-    .lt(
-      "voucher_deadline",
-      new Date(Date.now() - EXPIRY_GRACE_MS).toISOString(),
-    )
+    .lt("created_at", new Date(now - EXPIRY_GRACE_MS).toISOString())
+    .order("created_at", { ascending: true })
     .limit(100);
   if (userId) q = q.eq("user_id", userId);
   const { data: rows } = await q;
 
   let confirmed = 0;
   let refunded = 0;
+  let waiting = 0;
   for (const row of (rows ?? []) as DbPointClaim[]) {
     try {
+      const age = now - Date.parse(row.created_at);
+      // A user voucher still inside its window can still be used.
+      if (row.mode === "user" && row.voucher_deadline) {
+        if (Date.parse(row.voucher_deadline) > now - EXPIRY_GRACE_MS) continue;
+      }
+      // mode "signer": the backend sent (or may have sent) a settle() for it.
+      const signerSent = row.mode === "signer";
+      if (
+        signerSent &&
+        age < (row.tx_hash ? SIGNER_WAIT_MS : NO_HASH_WAIT_MS)
+      ) {
+        waiting++;
+        continue;
+      }
+      if (!row.claim_id) continue;
+
       if (await isClaimSettled(row.claim_id as Hex)) {
         await markConfirmed(row, row.tx_hash);
         confirmed++;
-      } else {
-        await refundClaim(row, "voucher expired, points refunded");
-        refunded++;
+        continue;
       }
+      if (row.tx_hash && (await txState(row.tx_hash as Hex)) === "pending") {
+        waiting++;
+        continue;
+      }
+      await refundClaim(
+        row,
+        row.mode === "user"
+          ? "voucher expired, points refunded"
+          : "not paid on-chain, points refunded",
+      );
+      refunded++;
     } catch (err) {
       console.error("[user-claims] sweep failed for", row.id, err);
     }
   }
-  return { checked: rows?.length ?? 0, confirmed, refunded };
+  return { checked: rows?.length ?? 0, confirmed, refunded, waiting };
 }
 
 export type IssuedVoucher = {
@@ -157,6 +221,25 @@ export async function issueClaimVoucher(
       status: 400,
       error: "You don't have enough points for this claim",
     };
+  }
+
+  // Check limits and the reserve before taking any points.
+  try {
+    const claimable = await getClaimableNow(wallet);
+    if (claimable < BigInt(points) * 10n ** 18n) {
+      const reserve = await getReserveBalance();
+      return {
+        ok: false,
+        status: 400,
+        error:
+          reserve < BigInt(points) * 10n ** 18n
+            ? "The G$ pool is being topped up. Your points are safe, try again soon."
+            : `You can claim up to ${claimable / 10n ** 18n} G$ right now because of the daily and weekly limits.`,
+      };
+    }
+  } catch (err) {
+    console.error("[user-claims] claimable check failed", err);
+    return { ok: false, status: 502, error: "Network busy, try again." };
   }
 
   const claimId = makeClaimId(wallet, `${Date.now()}`);
@@ -240,7 +323,6 @@ async function loadOwnRow(userId: string, rowId: string) {
   return (data as DbPointClaim | null) ?? null;
 }
 
-
 export async function confirmUserClaim(
   userId: string,
   wallet: Address,
@@ -279,7 +361,7 @@ export async function confirmUserClaim(
       .eq("status", "pending");
     return { ok: true, state: "pending", g_amount: row.g_amount };
   }
-  
+
   return {
     ok: false,
     status: 409,
@@ -292,7 +374,10 @@ export async function fallbackToSigner(
   wallet: Address,
   rowId: string,
   reason: string,
-): Promise<{ ok: true; tx_hash: string | null; g_amount: number } | Fail> {
+): Promise<
+  | { ok: true; tx_hash: string | null; g_amount: number; pending?: boolean }
+  | Fail
+> {
   const row = await loadOwnRow(userId, rowId);
   if (!row) return { ok: false, status: 404, error: "Claim not found" };
   if (row.status === "confirmed")
@@ -304,18 +389,33 @@ export async function fallbackToSigner(
       error: "This claim was already closed. Your points were returned.",
     };
 
+  // Mark the attempt first, so the cleanup job knows a signer tx may exist.
+  await supabaseAdmin
+    .from("point_claims")
+    .update({ fallback_reason: reason.slice(0, 300) })
+    .eq("id", row.id);
+
   try {
     const { txHash } = await settleClaim({
       userWallet: wallet,
       points: row.points_claimed,
       claimId: row.claim_id as Hex,
     });
-    await markConfirmed(row, txHash, {
-      mode: "signer",
-      fallback_reason: reason.slice(0, 300),
-    });
+    await markConfirmed(row, txHash, { mode: "signer" });
     return { ok: true, tx_hash: txHash, g_amount: row.g_amount };
   } catch (err) {
+    if (err instanceof SentButUnconfirmedError) {
+      await supabaseAdmin
+        .from("point_claims")
+        .update({ status: "submitted", tx_hash: err.txHash, mode: "signer" })
+        .eq("id", row.id);
+      return {
+        ok: true,
+        tx_hash: err.txHash,
+        g_amount: row.g_amount,
+        pending: true,
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     // The user's own transaction may have landed after all.
     if (
@@ -326,6 +426,19 @@ export async function fallbackToSigner(
       return { ok: true, tx_hash: row.tx_hash, g_amount: row.g_amount };
     }
     console.error("[user-claims] fallback settle failed", err);
+    await supabaseAdmin
+      .from("point_claims")
+      .update({ error_message: `fallback failed: ${message}`.slice(0, 300) })
+      .eq("id", row.id);
+
+   
+    if (row.voucher_deadline && Date.parse(row.voucher_deadline) > Date.now()) {
+      return {
+        ok: false,
+        status: 400,
+        error: `${friendlyClaimError(message)} If it doesn't go through, your points come back automatically in about 20 minutes.`,
+      };
+    }
     try {
       await refundClaim(row, `fallback failed: ${message}`);
     } catch (refundErr) {

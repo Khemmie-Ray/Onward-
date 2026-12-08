@@ -15,6 +15,7 @@ export type ClaimTier = (typeof CLAIM_TIERS)[number];
 type ClaimStatus = {
   points_balance: number;
   claimable_g: number;
+  reserve_low?: boolean;
 };
 
 type Voucher = {
@@ -63,7 +64,6 @@ export function useClaim() {
     [status],
   );
 
-  // Server pays the same claim from the signer when the user's wallet can't.
   const fallback = useCallback(
     async (rowId: string, reason: string) => {
       const res = await authFetch("/api/claims/fallback", {
@@ -110,7 +110,6 @@ export function useClaim() {
       };
 
       try {
-        // 1. Reserve the points and get a voucher for this wallet.
         const vRes = await authFetch("/api/claims/voucher", {
           method: "POST",
           body: JSON.stringify({ points: tier }),
@@ -120,7 +119,6 @@ export function useClaim() {
         };
         if (!vRes.ok) return failed(voucher.error);
 
-        // 2. The user's wallet sends claim(). If it can't, the signer pays instead.
         let hash: `0x${string}`;
         try {
           hash = await tx.send(
@@ -150,7 +148,6 @@ export function useClaim() {
             : done(fb.tx_hash, fb.g_amount ?? tier);
         }
 
-        // 3. Confirm on-chain, then record it.
         setLastTx(hash);
         const mined = await tx.wait(hash);
         const confirm = await confirmUntilDone(

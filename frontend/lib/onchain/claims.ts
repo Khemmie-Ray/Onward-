@@ -6,12 +6,27 @@ import {
   type Hex,
 } from "viem";
 import { celo } from "viem/chains";
-import { publicClient, walletClient, waitForReceipt } from "@/lib/onchain/badges";
+import {
+  publicClient,
+  walletClient,
+  waitForReceipt,
+} from "@/lib/onchain/badges";
 import { onwardClaimsAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 export function makeClaimId(userWallet: Address, nonce: string): `0x${string}` {
   return keccak256(toBytes(`${userWallet.toLowerCase()}:${nonce}`));
+}
+
+export class SentButUnconfirmedError extends Error {
+  constructor(
+    public txHash: Hex,
+    cause: unknown,
+  ) {
+    super(
+      `sent ${txHash} but not confirmed: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
 }
 
 export type SettleResult = {
@@ -36,7 +51,15 @@ export async function settleClaim(args: {
   });
 
   const txHash = await walletClient.writeContract(request);
-  await waitForReceipt(txHash);
+  let receipt;
+  try {
+    receipt = await waitForReceipt(txHash);
+  } catch (err) {
+    throw new SentButUnconfirmedError(txHash, err);
+  }
+  // Mined but reverted: nothing was paid, safe to refund.
+  if (receipt.status !== "success")
+    throw new Error(`settle reverted: ${txHash}`);
 
   const gAmount = (await publicClient.readContract({
     address: contract,
@@ -84,7 +107,7 @@ export async function getTotalUbiClaimedG(): Promise<number> {
     return Number(wei / 1_000_000_000_000_000_000n);
   } catch (err) {
     console.error("[getTotalUbiClaimedG] read failed", err);
-    return 0; 
+    return 0;
   }
 }
 
@@ -197,7 +220,10 @@ export async function checkClaimsTx(args: {
       if (decoded.eventName !== args.event) continue;
       const a = decoded.args as { user?: string; claimId?: string };
       if (a.user?.toLowerCase() !== user) continue;
-      if (args.claimId && a.claimId?.toLowerCase() !== args.claimId.toLowerCase()) {
+      if (
+        args.claimId &&
+        a.claimId?.toLowerCase() !== args.claimId.toLowerCase()
+      ) {
         continue;
       }
       return "confirmed";
@@ -206,4 +232,26 @@ export async function checkClaimsTx(args: {
     }
   }
   return "mismatch";
+}
+
+let reserveCache: { value: bigint; at: number } | null = null;
+
+export async function getReserveBalance(): Promise<bigint> {
+  if (reserveCache && Date.now() - reserveCache.at < 30_000)
+    return reserveCache.value;
+  const value = (await publicClient.readContract({
+    address: CONTRACT_ADDRESSES.onwardClaims,
+    abi: onwardClaimsAbi,
+    functionName: "reserveBalance",
+  })) as bigint;
+  reserveCache = { value, at: Date.now() };
+  return value;
+}
+
+export async function getReserveG(): Promise<number | null> {
+  try {
+    return Number((await getReserveBalance()) / 10n ** 18n);
+  } catch {
+    return null;
+  }
 }
