@@ -1,4 +1,3 @@
-// frontend/components/shell/VotePrompt.tsx
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +10,10 @@ import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 import { Ballot } from "@/components/shell/VoterCard";
 import { HOME_ROUTE } from "@/lib/nav/routes";
+import {
+  welcomeQueryKey,
+  type WelcomeState,
+} from "@/components/shell/WelcomeReward";
 
 const MIN_GAP_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_EPOCH = 3;
@@ -88,6 +91,11 @@ export function VotePrompt() {
 
   useEffect(() => {
     if (open || dismissed || !address || !calm) return;
+   
+    const welcome = queryClient.getQueryData<WelcomeState>(
+      welcomeQueryKey(address),
+    );
+    if (!preview && welcome?.state === "offered") return;
 
     let reason: PromptReason | null = null;
     let key: string | null = null;
@@ -111,13 +119,13 @@ export function VotePrompt() {
       preview ? 500 : SHOW_AFTER_MS,
     );
     return () => clearTimeout(id);
-  }, [data, address, calm, preview, open, dismissed]);
+  }, [data, address, calm, preview, open, dismissed, queryClient]);
 
   const close = () => {
     setOpen(null);
     setVoting(false);
     setDismissed(true);
-    // Drop ?vote-preview=1 so a refresh doesn't bring it straight back.
+    
     if (preview) {
       const rest = new URLSearchParams(params.toString());
       rest.delete("vote-preview");
@@ -126,7 +134,7 @@ export function VotePrompt() {
         scroll: false,
       });
     }
-  
+
     void queryClient.invalidateQueries({ queryKey: ["flowstate", "prompt"] });
   };
 

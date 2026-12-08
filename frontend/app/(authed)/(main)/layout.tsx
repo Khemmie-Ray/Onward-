@@ -1,4 +1,3 @@
-// frontend/app/(authed)/(main)/layout.tsx
 import { Suspense, type ReactNode } from "react";
 import { MobileTabBar } from "@/components/dashboard/nav/MobileTabbar";
 import { AuthGuard } from "@/components/auth/AuthGuard";
@@ -6,6 +5,7 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { RightPanelOutlet } from "@/components/shell/RightPanel";
 import { MobileShellBar } from "@/components/shell/MobileShellBar";
 import { VotePrompt } from "@/components/shell/VotePrompt";
+import { WelcomeReward } from "@/components/shell/WelcomeReward";
 
 export default function AuthedLayout({ children }: { children: ReactNode }) {
   return (
@@ -30,6 +30,7 @@ export default function AuthedLayout({ children }: { children: ReactNode }) {
       <Suspense fallback={null}>
         <VotePrompt />
       </Suspense>
+      <WelcomeReward />
     </AuthGuard>
   );
 }
