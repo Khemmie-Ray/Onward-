@@ -47,7 +47,13 @@ export type GasPrepResult = {
   topped: boolean;
   txHash: `0x${string}` | null;
   balance: bigint;
-  reason: "already_sufficient" | "topped" | "faucet_declined" | "faucet_failed";
+  reason:
+    | "already_sufficient"
+    | "topped"
+    | "faucet_declined"
+    | "faucet_failed"
+    | "backup_topped"
+    | "backup_failed";
   balanceBefore: bigint;
   detail: string | null;
 };
@@ -77,7 +83,7 @@ async function declineDetail(
       return `banned by GoodDollar until ${new Date(Number(bannedUntil) * 1000).toISOString()}`;
     }
     if (faucetBalance < toppingAmount) return "faucet is out of CELO";
-   
+
     if (balance >= (toppingAmount * 85n) / 100n)
       return "wallet nearly has the topping amount";
     return "daily (3) or weekly top-up limit reached";

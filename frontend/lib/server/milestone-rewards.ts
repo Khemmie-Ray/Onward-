@@ -3,6 +3,10 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { awardPoints } from "@/lib/server/point";
 import { isVerifiedCached } from "@/lib/server/verification-cache";
 import {
+  WELCOME_MILESTONE_ID,
+  welcomeBlocksMilestone,
+} from "@/lib/server/welcome";
+import {
   countUserCompletions,
   hasFinishedModule,
 } from "@/lib/learn/learn-stats";
@@ -13,9 +17,9 @@ import type {
 } from "@/lib/supabase/types";
 
 type MilestoneParams = {
-  track_slug?: string; 
-  starts_on?: string; 
-  ends_on?: string; 
+  track_slug?: string;
+  starts_on?: string;
+  ends_on?: string;
 };
 
 export type MilestoneView = {
@@ -123,6 +127,12 @@ export async function evaluateMilestones(
     });
   }
 
+  // While the G$ welcome reward is open, it replaces this milestone's points.
+  const verified = views.find((v) => v.id === WELCOME_MILESTONE_ID);
+  if (verified?.claimable && (await welcomeBlocksMilestone(userId))) {
+    verified.claimable = false;
+  }
+
   return views;
 }
 
@@ -203,7 +213,6 @@ export type ClaimMilestoneResult =
   | { ok: true; points: number }
   | { ok: false; status: 404 | 409; error: string };
 
-
 export async function claimMilestone(
   userId: string,
   milestoneId: string,
@@ -242,6 +251,19 @@ export async function claimMilestone(
       status: 409,
       error: "You've already claimed this milestone.",
     };
+  }
+
+  if (def.id === WELCOME_MILESTONE_ID) {
+    const offer = await welcomeBlocksMilestone(userId);
+    if (offer) {
+      return {
+        ok: false,
+        status: 409,
+        error: `Claim your ${offer.amount_g} G$ welcome reward instead. It's open until ${new Date(
+          offer.expires_at!,
+        ).toUTCString()}.`,
+      };
+    }
   }
 
   if (def.reward_points > 0) {
