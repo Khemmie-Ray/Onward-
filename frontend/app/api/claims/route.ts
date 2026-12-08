@@ -3,7 +3,11 @@ import type { Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { awardPoints } from "@/lib/server/point";
-import { settleClaim, makeClaimId } from "@/lib/onchain/claims";
+import {
+  SentButUnconfirmedError,
+  settleClaim,
+  makeClaimId,
+} from "@/lib/onchain/claims";
 
 const CLAIM_TIERS = [100, 200, 500] as const;
 type ClaimTier = (typeof CLAIM_TIERS)[number];
@@ -50,8 +54,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // A per-attempt nonce keeps the claimId unique across separate claims by the
-  // same user, while staying deterministic within a single attempt.
   const nonce = `${Date.now()}`;
   const claimId = makeClaimId(user.wallet_address as Address, nonce);
 
@@ -135,27 +137,32 @@ export async function POST(request: Request) {
       g_amount_wei: gAmount.toString(),
     });
   } catch (err) {
+    if (err instanceof SentButUnconfirmedError) {
+      await supabaseAdmin
+        .from("point_claims")
+        .update({ status: "submitted", tx_hash: err.txHash })
+        .eq("id", claimRowId);
+      return NextResponse.json(
+        {
+          error: "Your claim is still confirming. Check back in a few minutes.",
+          pending: true,
+        },
+        { status: 202 },
+      );
+    }
+
     console.error("[claims] settle failed, refunding points", err);
 
     if (deducted) {
       try {
-        console.log("[claims] DEDUCT DEBUG", {
-          points,
-          typeof_points: typeof points,
-          delta_being_sent: -points,
-          balance_read: balanceRow.balance,
-        });
-        
         await awardPoints({
           userId: user.id,
           delta: points,
-          source: "claim_redemption",
+          source: "claim_refund",
           referenceId: `${claimId}:refund`,
           metadata: { claim_row_id: claimRowId, refund: true },
         });
       } catch (refundErr) {
-        // If even the refund fails, the row stays failed with a message so it
-        // can be reconciled by hand. The user is short points but NO G$ moved.
         console.error("[claims] REFUND FAILED — manual reconcile", refundErr);
         await supabaseAdmin
           .from("point_claims")

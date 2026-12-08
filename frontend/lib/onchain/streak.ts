@@ -51,7 +51,9 @@ export async function streakClaimOnchain(
     args: [user, BigInt(day)],
   });
   const txHash = await walletClient.writeContract(request);
-  await waitForReceipt(txHash);
+  const receipt = await waitForReceipt(txHash);
+  if (receipt.status !== "success")
+    throw new Error(`streakClaim reverted: ${txHash}`);
   return txHash;
 }
 

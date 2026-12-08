@@ -9,6 +9,13 @@ import {
   streakClaimOnchain,
 } from "@/lib/onchain/streak";
 import { computeLiveStreak } from "@/lib/streak-data";
+import {
+  friendlyStreakError,
+  isStale,
+  reconcileStreakClaim,
+} from "@/lib/server/streak-claims";
+import { getReserveBalance } from "@/lib/onchain/claims";
+import type { DbStreakRewardClaim } from "@/lib/supabase/types";
 
 const MILESTONES = new Set([7, 14, 30, 60]);
 
@@ -69,7 +76,24 @@ export async function POST(request: Request) {
       );
     }
     rewardWholeG = Number(reward / 10n ** 18n); // whole G$ for the DB record
+    if ((await getReserveBalance()) < reward) {
+      return NextResponse.json(
+        { error: "The reward pool is being topped up. Please try again soon." },
+        { status: 503 },
+      );
+    }
     if (await hasClaimedOnchain(wallet, day)) {
+      // Paid on-chain: make sure our record says so too.
+      await supabaseAdmin
+        .from("streak_reward_claims")
+        .update({
+          status: "paid",
+          paid_at: new Date().toISOString(),
+          error_message: null,
+        })
+        .eq("user_id", user.id)
+        .eq("milestone_day", day)
+        .neq("status", "paid");
       return NextResponse.json({ error: "Already claimed." }, { status: 409 });
     }
   } catch (e) {
@@ -80,20 +104,71 @@ export async function POST(request: Request) {
     );
   }
 
-  const { error: insErr } = await supabaseAdmin
+  const { data: existing } = await supabaseAdmin
     .from("streak_reward_claims")
-    .insert({
-      user_id: user.id,
-      milestone_day: day,
-      amount_g: rewardWholeG, 
-      status: "pending",
-    });
-  if (insErr) {
-    
+    .select("*")
+    .eq("user_id", user.id)
+    .eq("milestone_day", day)
+    .maybeSingle();
+  let row = existing as DbStreakRewardClaim | null;
+
+  if (row?.status === "paid") {
+    return NextResponse.json({ error: "Already claimed." }, { status: 409 });
+  }
+  if (row?.status === "pending" && !isStale(row)) {
     return NextResponse.json(
-      { error: "Already claimed or in progress." },
+      { error: "Your reward is on its way. Give it a minute." },
       { status: 409 },
     );
+  }
+  if (row && (await reconcileStreakClaim(row, wallet)) === "paid") {
+    return NextResponse.json({
+      ok: true,
+      day,
+      amount_g: rewardWholeG,
+      tx_hash: row.tx_hash,
+    });
+  }
+
+  if (row) {
+    const { data: reused } = await supabaseAdmin
+      .from("streak_reward_claims")
+      .update({
+        status: "pending",
+        amount_g: rewardWholeG,
+        claimed_at: new Date().toISOString(),
+        tx_hash: null,
+        error_message: null,
+      })
+      .eq("id", row.id)
+      .eq("status", "failed")
+      .select("*")
+      .maybeSingle();
+    if (!reused) {
+      return NextResponse.json(
+        { error: "Already claimed or in progress." },
+        { status: 409 },
+      );
+    }
+    row = reused as DbStreakRewardClaim;
+  } else {
+    const { data: inserted, error: insErr } = await supabaseAdmin
+      .from("streak_reward_claims")
+      .insert({
+        user_id: user.id,
+        milestone_day: day,
+        amount_g: rewardWholeG,
+        status: "pending",
+      })
+      .select("*")
+      .single();
+    if (insErr || !inserted) {
+      return NextResponse.json(
+        { error: "Already claimed or in progress." },
+        { status: 409 },
+      );
+    }
+    row = inserted as DbStreakRewardClaim;
   }
 
   let txHash: `0x${string}`;
@@ -101,13 +176,30 @@ export async function POST(request: Request) {
     txHash = await streakClaimOnchain(wallet, day);
   } catch (e) {
     console.error("[streak claim] payment errored", e);
+    const message = e instanceof Error ? e.message : String(e);
+    
+    const outcome = await reconcileStreakClaim(row, wallet, message);
+    if (outcome === "paid") {
+      return NextResponse.json({
+        ok: true,
+        day,
+        amount_g: rewardWholeG,
+        tx_hash: null,
+      });
+    }
+    if (outcome === "pending") {
+      return NextResponse.json(
+        {
+          error:
+            "We couldn't confirm the payment yet. Check back in a few minutes. You can't be paid twice.",
+          pending: true,
+        },
+        { status: 202 },
+      );
+    }
     return NextResponse.json(
-      {
-        error:
-          "We couldn't confirm the payment. If it doesn't appear shortly, it will be resolved automatically — you won't be double-charged or double-paid.",
-        pending: true,
-      },
-      { status: 202 },
+      { error: friendlyStreakError(message) },
+      { status: 502 },
     );
   }
 
@@ -117,9 +209,9 @@ export async function POST(request: Request) {
       status: "paid",
       tx_hash: txHash,
       paid_at: new Date().toISOString(),
+      error_message: null,
     })
-    .eq("user_id", user.id)
-    .eq("milestone_day", day);
+    .eq("id", row.id);
 
   return NextResponse.json({
     ok: true,

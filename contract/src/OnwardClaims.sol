@@ -18,6 +18,10 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {
     SafeERC20
 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {
+    MessageHashUtils
+} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 interface IIdentity {
     function getWhitelistedRoot(
@@ -96,11 +100,29 @@ contract OnwardClaims is
     /// @notice Cumulative G$ taken in from freeze + restore purchases.
     uint256 public totalStreakProtectionCollectedG;
 
-    uint256[30] private __gap;
+    /// @dev Added in the user-claims upgrade. Consumes three former __gap slots.
+    uint256 public welcomeRewardG;
+    mapping(address => bool) public welcomeClaimed;
+    uint256 public totalWelcomePaidG;
+
+    uint256[27] private __gap;
 
     uint256 public constant RATE_SCALE = 1e18;
     uint256 private constant DAY = 1 days;
     uint256 private constant WEEK = 7 days;
+
+    bytes32 private constant EIP712_DOMAIN_TYPEHASH =
+        keccak256(
+            "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+        );
+    bytes32 private constant NAME_HASH = keccak256("OnwardClaims");
+    bytes32 private constant VERSION_HASH = keccak256("1");
+    bytes32 public constant CLAIM_TYPEHASH =
+        keccak256(
+            "Claim(address user,uint256 points,bytes32 claimId,uint256 deadline)"
+        );
+    bytes32 public constant WELCOME_TYPEHASH =
+        keccak256("Welcome(address user,uint256 deadline)");
 
     event Claimed(
         address indexed user,
@@ -155,6 +177,8 @@ contract OnwardClaims is
         uint256 amount,
         bytes32 indexed batchRef
     );
+    event WelcomeRewardSet(uint256 previous, uint256 current);
+    event WelcomeClaimed(address indexed user, uint256 amount);
 
     error NotSigner();
     error ZeroAddress();
@@ -175,6 +199,10 @@ contract OnwardClaims is
     error FreezeDisabled();
     error RestoreNotPriced();
     error NoFreezeToConsume();
+    error VoucherExpired();
+    error InvalidVoucher();
+    error WelcomeDisabled();
+    error WelcomeAlreadyClaimed();
 
     modifier onlySigner() {
         if (msg.sender != signer) revert NotSigner();
@@ -228,6 +256,94 @@ contract OnwardClaims is
         uint256 points,
         bytes32 claimId
     ) external onlySigner whenNotPaused nonReentrant returns (uint256 gAmount) {
+        gAmount = _settle(user, points, claimId);
+    }
+
+    /// @notice settle(), sent by the user with a voucher signed by the signer.
+    function claim(
+        uint256 points,
+        bytes32 claimId,
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused nonReentrant returns (uint256 gAmount) {
+        if (block.timestamp > deadline) revert VoucherExpired();
+        _checkVoucher(
+            keccak256(
+                abi.encode(CLAIM_TYPEHASH, msg.sender, points, claimId, deadline)
+            ),
+            signature
+        );
+        gAmount = _settle(msg.sender, points, claimId);
+    }
+
+    /// @notice One-time welcome reward for a verified user, with a signer voucher.
+    function claimWelcome(
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused nonReentrant returns (uint256 amount) {
+        if (block.timestamp > deadline) revert VoucherExpired();
+        _checkVoucher(
+            keccak256(abi.encode(WELCOME_TYPEHASH, msg.sender, deadline)),
+            signature
+        );
+        if (!isVerified(msg.sender)) revert NotVerified();
+        if (welcomeClaimed[msg.sender]) revert WelcomeAlreadyClaimed();
+
+        amount = welcomeRewardG;
+        if (amount == 0) revert WelcomeDisabled();
+        if (gDollar.balanceOf(address(this)) < amount) {
+            revert InsufficientReserve();
+        }
+
+        welcomeClaimed[msg.sender] = true;
+        totalWelcomePaidG += amount;
+
+        gDollar.safeTransfer(msg.sender, amount);
+
+        emit WelcomeClaimed(msg.sender, amount);
+    }
+
+    /// @notice Welcome reward in G$ wei. 0 disables it.
+    function setWelcomeReward(uint256 amount) external onlyOwner {
+        emit WelcomeRewardSet(welcomeRewardG, amount);
+        welcomeRewardG = amount;
+    }
+
+    function domainSeparator() public view returns (bytes32) {
+        return
+            keccak256(
+                abi.encode(
+                    EIP712_DOMAIN_TYPEHASH,
+                    NAME_HASH,
+                    VERSION_HASH,
+                    block.chainid,
+                    address(this)
+                )
+            );
+    }
+
+    function _checkVoucher(
+        bytes32 structHash,
+        bytes calldata signature
+    ) internal view {
+        bytes32 digest = MessageHashUtils.toTypedDataHash(
+            domainSeparator(),
+            structHash
+        );
+        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
+            digest,
+            signature
+        );
+        if (err != ECDSA.RecoverError.NoError || recovered != signer) {
+            revert InvalidVoucher();
+        }
+    }
+
+    function _settle(
+        address user,
+        uint256 points,
+        bytes32 claimId
+    ) internal returns (uint256 gAmount) {
         if (user == address(0)) revert ZeroAddress();
         if (points == 0) revert ZeroAmount();
         if (settled[claimId]) revert AlreadySettled();

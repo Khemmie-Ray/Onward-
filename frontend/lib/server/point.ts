@@ -27,6 +27,7 @@ const POSITIVE_ONLY_SOURCES: ReadonlySet<PointSource> = new Set([
   "monthly_quest",
   "milestone",
   "referral_quality",
+  "claim_refund",
 ]);
 
 const NEGATIVE_ONLY_SOURCES: ReadonlySet<PointSource> = new Set([

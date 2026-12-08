@@ -19,17 +19,21 @@ export type AnalyticsData = {
     gdVolume: number;
     gdNetFlow: number;
     whitelistedUsers: number;
+    activeWallets: number;
     onboardedUsers: number;
   };
   daily: DailyTx[];
   whitelistedDaily: DailyCount[];
+  activeDaily: DailyCount[];
   onboardedDaily: DailyCount[];
   lastSyncedAt: string | null;
+  /** First day (UTC) the numbers cover. */
   start: string;
 };
 
 const num = (v: unknown) => Number(v ?? 0);
 
+/** First UTC day any Onward contract saw a transaction. */
 async function firstActivityDate(): Promise<string> {
   const { data } = await supabaseAdmin
     .from("chain_txs")
@@ -44,10 +48,11 @@ export async function loadAnalytics(
   view: AnalyticsView,
 ): Promise<AnalyticsData> {
   const start = view === "season" ? SEASON_START : await firstActivityDate();
-  const [txRes, wlRes, obRes, syncRes] = await Promise.all([
+  const [txRes, wlRes, obRes, awRes, syncRes] = await Promise.all([
     supabaseAdmin.rpc("analytics_daily_transactions", { p_start: start }),
     supabaseAdmin.rpc("analytics_whitelisted_users", { p_start: start }),
     supabaseAdmin.rpc("analytics_onboarded_users", { p_start: start }),
+    supabaseAdmin.rpc("analytics_active_wallets", { p_start: start }),
     supabaseAdmin
       .from("chain_sync_state")
       .select("updated_at")
@@ -56,17 +61,19 @@ export async function loadAnalytics(
       .maybeSingle(),
   ]);
 
-  for (const res of [txRes, wlRes, obRes]) {
+  for (const res of [txRes, wlRes, obRes, awRes]) {
     if (res.error) throw new Error(`analytics: ${res.error.message}`);
   }
 
   const txRows = txRes.data ?? [];
   const wlRows = wlRes.data ?? [];
   const obRows = obRes.data ?? [];
+  const awRows = awRes.data ?? [];
 
   const txTotal = txRows.find((r) => r.block_date === null);
   const wlTotal = wlRows.find((r) => r.block_date === null);
   const obTotal = obRows.find((r) => r.cohort_date === null);
+  const awTotal = awRows.find((r) => r.block_date === null);
 
   return {
     totals: {
@@ -75,6 +82,7 @@ export async function loadAnalytics(
       gdVolume: num(txTotal?.gd_volume),
       gdNetFlow: num(txTotal?.gd_net_flow),
       whitelistedUsers: num(wlTotal?.dau_whitelisted),
+      activeWallets: num(awTotal?.active_wallets),
       onboardedUsers: num(obTotal?.onboarded_users),
     },
     daily: txRows
@@ -91,6 +99,12 @@ export async function loadAnalytics(
       .map((r) => ({
         date: r.block_date as string,
         count: num(r.dau_whitelisted),
+      })),
+    activeDaily: awRows
+      .filter((r) => r.block_date !== null)
+      .map((r) => ({
+        date: r.block_date as string,
+        count: num(r.active_wallets),
       })),
     onboardedDaily: obRows
       .filter((r) => r.cohort_date !== null)

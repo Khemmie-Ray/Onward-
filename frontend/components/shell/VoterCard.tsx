@@ -60,7 +60,7 @@ export function VoteCard() {
   );
 }
 
-function Ballot({ address }: { address: Address }) {
+export function Ballot({ address }: { address: Address }) {
   const vote = useFlowVote(address);
   const s = vote.snapshot;
   const allocation = s ? flowAllocation(s) : null;

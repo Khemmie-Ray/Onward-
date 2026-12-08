@@ -59,9 +59,7 @@ export function ClaimCard({ onClaimed }: { onClaimed?: () => void } = {}) {
           </div>
           <div className="display text-[34px] font-bold leading-none tabular-nums">
             {balance.toLocaleString()}
-            <span className="ml-1.5 font-bold text-cream/50">
-              points
-            </span>
+            <span className="ml-1.5 font-bold text-cream/50">points</span>
           </div>
         </div>
         <div className="text-right">
@@ -103,6 +101,19 @@ export function ClaimCard({ onClaimed }: { onClaimed?: () => void } = {}) {
         </>
       ) : (
         <>
+          {status?.reserve_low && (
+            <div className="mt-5 flex items-start gap-2 rounded-xl bg-mustard/10 p-3">
+              <Info
+                size={14}
+                strokeWidth={2.5}
+                className="mt-0.5 shrink-0 text-mustard"
+              />
+              <p className="text-[12px] leading-snug text-cream/80">
+                The G$ pool is being topped up, so converting is paused for now.
+                Your points are safe. Check back soon.
+              </p>
+            </div>
+          )}
           <div className="mb-2 mt-5 text-[10px] font-bold uppercase tracking-[0.12em] text-cream/50">
             Pick an amount
           </div>

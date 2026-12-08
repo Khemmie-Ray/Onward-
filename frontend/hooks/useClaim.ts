@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import {
+  NoGasError,
+  confirmUntilDone,
+  useOnwardClaimsTx,
+} from "@/hooks/useOnwardClaimsTx";
 
 export const CLAIM_TIERS = [100, 200, 500] as const;
 export type ClaimTier = (typeof CLAIM_TIERS)[number];
@@ -10,16 +15,20 @@ export type ClaimTier = (typeof CLAIM_TIERS)[number];
 type ClaimStatus = {
   points_balance: number;
   claimable_g: number;
+  reserve_low?: boolean;
 };
 
-type ClaimResult = {
-  ok: true;
-  tx_hash: string;
-  g_amount: number;
+type Voucher = {
+  claim_row_id: string;
+  points: number;
+  claim_id: `0x${string}`;
+  deadline: number;
+  signature: `0x${string}`;
 };
 
 export function useClaim() {
   const authFetch = useAuthFetch();
+  const tx = useOnwardClaimsTx();
 
   const [status, setStatus] = useState<ClaimStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -41,7 +50,10 @@ export function useClaim() {
   }, [authFetch]);
 
   useEffect(() => {
-    void refresh();
+    const id = setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => clearTimeout(id);
   }, [refresh]);
 
   const canClaimTier = useCallback(
@@ -52,52 +64,132 @@ export function useClaim() {
     [status],
   );
 
+  const fallback = useCallback(
+    async (rowId: string, reason: string) => {
+      const res = await authFetch("/api/claims/fallback", {
+        method: "POST",
+        body: JSON.stringify({ claim_row_id: rowId, reason }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        tx_hash?: string | null;
+        g_amount?: number;
+        error?: string;
+      };
+      return res.ok && data.ok ? data : { error: data.error };
+    },
+    [authFetch],
+  );
+
   const claim = useCallback(
     async (tier: ClaimTier): Promise<boolean> => {
       if (claiming) return false;
       setClaiming(true);
 
       const toastId = toast.loading(`Converting ${tier} points to G$...`, {
-        description: "Confirming on Celo. This can take a moment.",
+        description: "Confirm in your wallet. This can take a moment.",
       });
-
-      try {
-        const res = await authFetch("/api/claims", {
-          method: "POST",
-          body: JSON.stringify({ points: tier }),
-        });
-
-        const data = (await res.json().catch(() => ({}))) as
-          | ClaimResult
-          | { error?: string };
-
-        if (!res.ok || !("ok" in data)) {
-          const message =
-            "error" in data && data.error
-              ? data.error
-              : "Claim couldn't be completed. Your points are safe.";
-          toast.error(message, { id: toastId, description: undefined });
-          return false;
-        }
-
-        setLastTx(data.tx_hash);
-        toast.success(`Claimed ${data.g_amount} G$`, {
+      const done = async (txHash: string | null | undefined, g: number) => {
+        if (txHash) setLastTx(txHash);
+        toast.success(`Claimed ${g} G$`, {
           id: toastId,
           description: "Sent to your wallet.",
         });
         await refresh();
         return true;
-      } catch {
-        toast.error("Something went wrong. Your points are safe.", {
-          id: toastId,
-          description: undefined,
-        });
+      };
+      const failed = (message?: string) => {
+        toast.error(
+          message ?? "Claim couldn't be completed. Your points are safe.",
+          {
+            id: toastId,
+            description: undefined,
+          },
+        );
         return false;
+      };
+
+      try {
+        const vRes = await authFetch("/api/claims/voucher", {
+          method: "POST",
+          body: JSON.stringify({ points: tier }),
+        });
+        const voucher = (await vRes.json().catch(() => ({}))) as Voucher & {
+          error?: string;
+        };
+        if (!vRes.ok) return failed(voucher.error);
+
+        let hash: `0x${string}`;
+        try {
+          hash = await tx.send(
+            "claim",
+            [
+              BigInt(voucher.points),
+              voucher.claim_id,
+              BigInt(voucher.deadline),
+              voucher.signature,
+            ],
+            "claim",
+          );
+        } catch (err) {
+          const reason =
+            err instanceof NoGasError
+              ? "no gas"
+              : err instanceof Error
+                ? err.message
+                : "wallet error";
+          toast.loading("Finishing your claim...", {
+            id: toastId,
+            description: undefined,
+          });
+          const fb = await fallback(voucher.claim_row_id, reason.slice(0, 200));
+          return "error" in fb
+            ? failed(fb.error)
+            : done(fb.tx_hash, fb.g_amount ?? tier);
+        }
+
+        setLastTx(hash);
+        const mined = await tx.wait(hash);
+        const confirm = await confirmUntilDone(
+          authFetch,
+          "/api/claims/confirm",
+          {
+            claim_row_id: voucher.claim_row_id,
+            tx_hash: hash,
+          },
+        );
+        if (confirm.status === 200)
+          return done(hash, Number(confirm.data.g_amount) || tier);
+        if (confirm.status === 202) {
+          toast.success("Claim sent", {
+            id: toastId,
+            description:
+              "It's still confirming on Celo. Your G$ will arrive shortly.",
+          });
+          await refresh();
+          return true;
+        }
+        if (!mined) {
+          const fb = await fallback(
+            voucher.claim_row_id,
+            "user transaction reverted",
+          );
+          return "error" in fb
+            ? failed(fb.error)
+            : done(fb.tx_hash, fb.g_amount ?? tier);
+        }
+        return failed(
+          typeof confirm.data.error === "string"
+            ? confirm.data.error
+            : undefined,
+        );
+      } catch {
+        return failed("Something went wrong. Your points are safe.");
       } finally {
         setClaiming(false);
       }
     },
-    [authFetch, claiming, refresh],
+    [authFetch, claiming, refresh, tx, fallback],
   );
 
   return {

@@ -53,6 +53,7 @@ export type PointSource =
   | "streak_milestone"
   | "contest_win"
   | "claim_redemption"
+  | "claim_refund"
   | "manual_adjustment"
   | "daily_quest"
   | "monthly_quest"
@@ -111,6 +112,37 @@ export type DbReferralAttempt = {
   source: "signup" | "claim" | "admin";
   outcome: ReferralAttemptOutcome;
   note: string | null;
+  created_at: string;
+};
+
+export type GasTopupOutcome =
+  | "already_sufficient"
+  | "topped"
+  | "faucet_declined"
+  | "faucet_failed"
+  | "error"
+  | "backup_topped"
+  | "backup_failed";
+
+export type DbGasTopup = {
+  id: number;
+  user_id: string;
+  wallet: string;
+  purpose:
+    | "claim"
+    | "welcome"
+    | "vote"
+    | "stake"
+    | "ubi"
+    | "freeze"
+    | "restore"
+    | "other";
+  outcome: GasTopupOutcome;
+  detail: string | null;
+  balance_before: string | null;
+  balance_after: string | null;
+  tx_hash: string | null;
+  ready: boolean;
   created_at: string;
 };
 
@@ -250,6 +282,22 @@ export type DbPointClaim = {
   created_at: string;
   confirmed_at: string | null;
   claim_id: string | null;
+  mode: "signer" | "user";
+  voucher_deadline: string | null;
+  fallback_reason: string | null;
+};
+
+export type DbWelcomeReward = {
+  user_id: string;
+  wallet: string;
+  amount_g: number;
+  status: "offered" | "claimed" | "expired";
+  offered_at: string;
+  expires_at: string;
+  verified_at: string | null;
+  claimed_at: string | null;
+  tx_hash: string | null;
+  updated_at: string;
 };
 
 export type DbSpendEvent = {
@@ -312,6 +360,7 @@ export type DbStreakRewardClaim = {
   tx_hash: string | null;
   claimed_at: string;
   paid_at: string | null;
+  error_message: string | null;
 };
 
 export type DbStreakRewardCache = {
@@ -842,6 +891,23 @@ export type Database = {
         Update: Partial<DbPartner>;
         Relationships: [];
       };
+      welcome_rewards: {
+        Row: DbWelcomeReward;
+        Insert: Pick<
+          DbWelcomeReward,
+          "user_id" | "wallet" | "amount_g" | "expires_at"
+        > &
+          Partial<DbWelcomeReward>;
+        Update: Partial<DbWelcomeReward>;
+        Relationships: [];
+      };
+      gas_topups: {
+        Row: DbGasTopup;
+        Insert: Omit<DbGasTopup, "id" | "created_at"> &
+          Partial<Pick<DbGasTopup, "id" | "created_at">>;
+        Update: Partial<DbGasTopup>;
+        Relationships: [];
+      };
     };
     Views: {};
     Functions: {
@@ -896,6 +962,10 @@ export type Database = {
       analytics_onboarded_users: {
         Args: { p_start: string };
         Returns: { cohort_date: string | null; onboarded_users: number }[];
+      };
+      analytics_active_wallets: {
+        Args: { p_start: string };
+        Returns: { block_date: string | null; active_wallets: number }[];
       };
       add_partner: {
         Args: { p_wallet: string; p_label?: string | null };

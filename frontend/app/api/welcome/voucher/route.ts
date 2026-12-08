@@ -1,26 +1,25 @@
 import { NextResponse } from "next/server";
 import type { Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
-import { topUpUser } from "@/lib/onchain/faucet";
+import { issueWelcomeVoucher } from "@/lib/server/welcome";
 
 export async function POST(request: Request) {
   const auth = await requireCompletedProfile(request);
   if ("error" in auth) return auth.error;
   const { user } = auth;
-
   if (!user.wallet_address) {
     return NextResponse.json({ error: "No wallet on file" }, { status: 400 });
   }
 
-  try {
-    const result = await topUpUser(user.wallet_address as Address);
-    return NextResponse.json({
-      ready: true,
-      topped_up: result.topped,
-      tx_hash: result.txHash,
-    });
-  } catch (err) {
-    console.error("[ubi/prepare] top-up failed", err);
-    return NextResponse.json({ ready: true, topped_up: false, tx_hash: null });
+  const result = await issueWelcomeVoucher(
+    user.id,
+    user.wallet_address as Address,
+  );
+  if (!result.ok) {
+    return NextResponse.json(
+      { error: result.error },
+      { status: result.status },
+    );
   }
+  return NextResponse.json(result.voucher);
 }

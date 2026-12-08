@@ -104,7 +104,10 @@ export function useGoodDollarClaim() {
   }, [address, isVerified, buildSDK]);
 
   useEffect(() => {
-    refetch();
+    const id = setTimeout(() => {
+      void refetch();
+    }, 0);
+    return () => clearTimeout(id);
   }, [refetch]);
 
   const claim = useCallback(async () => {
@@ -135,7 +138,11 @@ export function useGoodDollarClaim() {
 
       let gasReady = false;
       try {
-        const prepRes = await authFetch("/api/gas/prepare", { method: "POST" });
+        const prepRes = await authFetch("/api/gas/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ purpose: "ubi" }),
+        });
         const prep = (await prepRes.json()) as { ready?: boolean };
         gasReady = prep?.ready === true;
       } catch (e) {
@@ -153,7 +160,7 @@ export function useGoodDollarClaim() {
       }
 
       if (publicClient && address) {
-        const MIN_GAS = 150_000_000_000_000_000n; 
+        const MIN_GAS = 150_000_000_000_000_000n;
         for (let i = 0; i < 12; i++) {
           try {
             const bal = await publicClient.getBalance({
@@ -207,7 +214,15 @@ export function useGoodDollarClaim() {
       setState("error");
       toast.error("Couldn't claim UBI", { description: msg });
     }
-  }, [isVerified, entitlement, buildSDK, refetch, authFetch]);
+  }, [
+    isVerified,
+    entitlement,
+    buildSDK,
+    refetch,
+    authFetch,
+    address,
+    publicClient,
+  ]);
 
   return {
     state,

@@ -8,9 +8,9 @@ export type StreakRewardState = "locked" | "claimable" | "claimed" | "pending";
 export type StreakReward = {
   day: number;
   amount_g: number;
+  funded?: boolean;
   state: StreakRewardState;
   tx_hash: string | null;
-  /** When it was paid. Set only for claimed rewards. */
   claimed_at: string | null;
 };
 
