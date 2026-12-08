@@ -1,4 +1,3 @@
-// frontend/components/dashboard/milestones/StreakMilestones.tsx
 "use client";
 
 import { useState } from "react";
@@ -11,7 +10,6 @@ import { MilestoneTile } from "./MilestoneTile";
 import type { MedalState } from "./MilestoneMedal";
 import { SECTION_META, streakIcon, toRoman } from "./milestoneDisplay";
 
-/** Streak milestones, paid in G$ by the contract, with a claim button per tier. */
 export function StreakMilestones() {
   const { streak, isLoading, isError } = useStreakRewards();
   const authFetch = useAuthFetch();
@@ -43,6 +41,9 @@ export function StreakMilestones() {
   const firstLocked = streak.milestones.findIndex((m) => m.state === "locked");
   const claimed = streak.milestones.filter((m) => m.state === "claimed").length;
   const hasClaimable = streak.milestones.some((m) => m.state === "claimable");
+  const poolLow = streak.milestones.some(
+    (m) => m.state === "claimable" && m.funded === false,
+  );
 
   return (
     <MilestoneSection
@@ -55,6 +56,12 @@ export function StreakMilestones() {
           {hasClaimable && !streak.is_verified && (
             <p className="rounded-xl border border-mustard/40 bg-mustard/10 px-4 py-2.5 text-[12.5px] text-indigo">
               Verify with GoodID to claim your streak rewards.
+            </p>
+          )}
+          {poolLow && (
+            <p className="mt-2 rounded-xl border border-mustard/40 bg-mustard/10 px-4 py-2.5 text-[12.5px] text-indigo">
+              The reward pool is being topped up. You can claim as soon as
+              it&apos;s refilled.
             </p>
           )}
           {error && (
@@ -89,7 +96,10 @@ export function StreakMilestones() {
               <button
                 onClick={() => claim.mutate(m.day)}
                 disabled={
-                  !streak.is_verified || m.amount_g === 0 || claim.isPending
+                  !streak.is_verified ||
+                  m.amount_g === 0 ||
+                  m.funded === false ||
+                  claim.isPending
                 }
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-terracotta px-3 py-2 text-[12px] font-bold text-cream transition hover:brightness-105 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:translate-y-0"
               >

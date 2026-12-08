@@ -11,6 +11,7 @@ type MilestoneState = "locked" | "claimable" | "claimed" | "pending";
 type Milestone = {
   day: number;
   amount_g: number;
+  funded?: boolean;
   state: MilestoneState;
   tx_hash: string | null;
 };
@@ -25,7 +26,6 @@ export function StreakRewards() {
   const qc = useQueryClient();
   const [claimingDay, setClaimingDay] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Id of the active claim toast, so we can replace it in place with the result.
   const claimToast = useRef<string | number | null>(null);
 
   const { data, isLoading } = useQuery<StatusResp>({
@@ -141,17 +141,24 @@ export function StreakRewards() {
           Verify with GoodID to claim your rewards.
         </div>
       )}
+      {milestones.some(
+        (m) => m.state === "claimable" && m.funded === false,
+      ) && (
+        <div className="mb-4 rounded-xl bg-mustard/10 border border-mustard/30 px-4 py-2.5 text-center text-[12px] text-indigo">
+          The reward pool is being topped up. You can claim as soon as it&apos;s
+          refilled.
+        </div>
+      )}
       {error && (
         <div className="mb-4 rounded-xl bg-terracotta/10 border border-terracotta/30 px-4 py-2.5 text-center text-[12px] text-terracotta">
           {error}
         </div>
       )}
-
-      {/* ── Reward rows: reference layout, claim-per-row behavior ── */}
       <div className="space-y-3">
         {milestones.map((m) => {
           const busy = claimingDay === m.day;
-          const claimable = m.state === "claimable" && is_verified;
+          const claimable =
+            m.state === "claimable" && is_verified && m.funded !== false;
           return (
             <div
               key={m.day}
@@ -217,8 +224,6 @@ export function StreakRewards() {
           );
         })}
       </div>
-
-      {/* Proof links for claimed rows */}
       {milestones.some((m) => m.state === "claimed" && m.tx_hash) && (
         <div className="mt-4 space-y-1">
           {milestones
@@ -241,8 +246,6 @@ export function StreakRewards() {
   );
 }
 
-// Small calendar chip for the header motif — echoes the reference's calendar
-// icons, in the brand palette.
 function MiniCalendar({
   label,
   tone,

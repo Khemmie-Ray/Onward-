@@ -360,6 +360,7 @@ export type DbStreakRewardClaim = {
   tx_hash: string | null;
   claimed_at: string;
   paid_at: string | null;
+  error_message: string | null;
 };
 
 export type DbStreakRewardCache = {
