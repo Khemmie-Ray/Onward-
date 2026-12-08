@@ -1,3 +1,9 @@
 {
-  "crons": [{ "path": "/api/cron/weekly-leaderboard", "schedule": "5 0 * * 1" }]
+  "crons": [
+    { "path": "/api/cron/weekly-leaderboard", "schedule": "5 0 * * 1" },
+    {
+      "path": "/api/cron/user-claims",
+      "schedule": "20 3 * * *"
+    }
+  ]
 }

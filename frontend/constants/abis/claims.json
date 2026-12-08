@@ -2,6 +2,13 @@
   { "type": "constructor", "inputs": [], "stateMutability": "nonpayable" },
   {
     "type": "function",
+    "name": "CLAIM_TYPEHASH",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "RATE_SCALE",
     "inputs": [],
     "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
@@ -12,6 +19,13 @@
     "name": "UPGRADE_INTERFACE_VERSION",
     "inputs": [],
     "outputs": [{ "name": "", "type": "string", "internalType": "string" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "WELCOME_TYPEHASH",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
     "stateMutability": "view"
   },
   {
@@ -38,10 +52,36 @@
   },
   {
     "type": "function",
+    "name": "claim",
+    "inputs": [
+      { "name": "points", "type": "uint256", "internalType": "uint256" },
+      { "name": "claimId", "type": "bytes32", "internalType": "bytes32" },
+      { "name": "deadline", "type": "uint256", "internalType": "uint256" },
+      { "name": "signature", "type": "bytes", "internalType": "bytes" }
+    ],
+    "outputs": [
+      { "name": "gAmount", "type": "uint256", "internalType": "uint256" }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "claimCount",
     "inputs": [],
     "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "claimWelcome",
+    "inputs": [
+      { "name": "deadline", "type": "uint256", "internalType": "uint256" },
+      { "name": "signature", "type": "bytes", "internalType": "bytes" }
+    ],
+    "outputs": [
+      { "name": "amount", "type": "uint256", "internalType": "uint256" }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -69,6 +109,13 @@
       { "name": "remaining", "type": "uint256", "internalType": "uint256" }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "domainSeparator",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -372,6 +419,15 @@
   },
   {
     "type": "function",
+    "name": "setWelcomeReward",
+    "inputs": [
+      { "name": "amount", "type": "uint256", "internalType": "uint256" }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "settle",
     "inputs": [
       { "name": "user", "type": "address", "internalType": "address" },
@@ -477,6 +533,13 @@
   },
   {
     "type": "function",
+    "name": "totalWelcomePaidG",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "transferOwnership",
     "inputs": [
       { "name": "newOwner", "type": "address", "internalType": "address" }
@@ -547,6 +610,20 @@
       { "name": "", "type": "address", "internalType": "address" },
       { "name": "", "type": "uint256", "internalType": "uint256" }
     ],
+    "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "welcomeClaimed",
+    "inputs": [{ "name": "", "type": "address", "internalType": "address" }],
+    "outputs": [{ "name": "", "type": "bool", "internalType": "bool" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "welcomeRewardG",
+    "inputs": [],
     "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
     "stateMutability": "view"
   },
@@ -1002,6 +1079,44 @@
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "WelcomeClaimed",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "WelcomeRewardSet",
+    "inputs": [
+      {
+        "name": "previous",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "current",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
     "type": "error",
     "name": "AddressEmptyCode",
     "inputs": [
@@ -1033,6 +1148,7 @@
   { "type": "error", "name": "InsufficientReserve", "inputs": [] },
   { "type": "error", "name": "InvalidInitialization", "inputs": [] },
   { "type": "error", "name": "InvalidRate", "inputs": [] },
+  { "type": "error", "name": "InvalidVoucher", "inputs": [] },
   { "type": "error", "name": "LengthMismatch", "inputs": [] },
   { "type": "error", "name": "MilestoneNotConfigured", "inputs": [] },
   { "type": "error", "name": "NoFreezeToConsume", "inputs": [] },
@@ -1070,6 +1186,9 @@
     "inputs": [{ "name": "slot", "type": "bytes32", "internalType": "bytes32" }]
   },
   { "type": "error", "name": "UpgradeAlreadyRenounced", "inputs": [] },
+  { "type": "error", "name": "VoucherExpired", "inputs": [] },
+  { "type": "error", "name": "WelcomeAlreadyClaimed", "inputs": [] },
+  { "type": "error", "name": "WelcomeDisabled", "inputs": [] },
   { "type": "error", "name": "ZeroAddress", "inputs": [] },
   { "type": "error", "name": "ZeroAmount", "inputs": [] }
 ]
