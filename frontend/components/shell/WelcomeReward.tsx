@@ -17,6 +17,7 @@ export type WelcomeState = {
   state: "none" | "offered" | "claimed" | "expired";
   amount_g: number | null;
   expires_at: string | null;
+  reserve_low?: boolean;
 };
 
 type Step = "idle" | "working" | "done" | "error";
@@ -203,6 +204,12 @@ export function WelcomeReward() {
                 <Loader2 size={15} className="animate-spin" /> {status}
               </p>
             )}
+            {data?.reserve_low && step !== "working" && (
+              <p className="mt-4 rounded-xl bg-mustard-tint px-3 py-2 text-[13px] text-indigo">
+                The reward pool is being topped up. Your reward stays open, so
+                check back soon.
+              </p>
+            )}
             {step === "error" && (
               <p className="mt-4 text-[13px] text-terracotta">{error}</p>
             )}
@@ -212,7 +219,7 @@ export function WelcomeReward() {
                 type="button"
                 autoFocus
                 onClick={claim}
-                disabled={step === "working"}
+                disabled={step === "working" || Boolean(data?.reserve_low)}
                 className="flex flex-1 items-center justify-center rounded-xl bg-indigo px-4 py-3 text-[14px] font-bold text-paper transition hover:bg-indigo/90 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:bg-indigo/50"
               >
                 {step === "error" ? "Try again" : `Claim ${amount} G$`}

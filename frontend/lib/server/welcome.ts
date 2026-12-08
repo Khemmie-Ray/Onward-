@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isVerifiedCached } from "@/lib/server/verification-cache";
 import {
   checkClaimsTx,
+  getReserveBalance,
   getWelcomeReward,
   hasClaimedWelcome,
   signWelcomeVoucher,
@@ -22,6 +23,7 @@ export type WelcomeState = {
   state: "none" | "offered" | "claimed" | "expired";
   amount_g: number | null;
   expires_at: string | null;
+  reserve_low?: boolean;
 };
 
 type Fail = { ok: false; status: number; error: string };
@@ -50,17 +52,15 @@ async function currentReward(): Promise<bigint> {
 /** The welcome reward counts as the "Verified human" milestone, paid in G$. */
 async function markMilestoneDone(userId: string) {
   const now = new Date().toISOString();
-  await supabaseAdmin
-    .from("user_milestones")
-    .upsert(
-      {
-        user_id: userId,
-        milestone_id: WELCOME_MILESTONE_ID,
-        points_awarded: 0,
-        claimed_at: null,
-      },
-      { onConflict: "user_id,milestone_id", ignoreDuplicates: true },
-    );
+  await supabaseAdmin.from("user_milestones").upsert(
+    {
+      user_id: userId,
+      milestone_id: WELCOME_MILESTONE_ID,
+      points_awarded: 0,
+      claimed_at: null,
+    },
+    { onConflict: "user_id,milestone_id", ignoreDuplicates: true },
+  );
   await supabaseAdmin
     .from("user_milestones")
     .update({ claimed_at: now, points_awarded: 0 })
@@ -75,7 +75,7 @@ async function finishOffer(row: DbWelcomeReward): Promise<DbWelcomeReward> {
   try {
     claimed = await hasClaimedWelcome(plainWallet(row.wallet));
   } catch {
-    return row; 
+    return row;
   }
   const status = claimed ? "claimed" : "expired";
   const { data } = await supabaseAdmin
@@ -137,8 +137,13 @@ export async function getWelcomeState(userId: string): Promise<WelcomeState> {
   if (row?.status === "offered") {
     // Show what the contract will actually pay, not the amount saved at offer time.
     const live = await currentReward().catch(() => null);
+    const reserve = await getReserveBalance().catch(() => null);
     if (live !== null)
-      return { ...toState(row), amount_g: Number(live / 10n ** 18n) };
+      return {
+        ...toState(row),
+        amount_g: Number(live / 10n ** 18n),
+        reserve_low: reserve !== null && reserve < live,
+      };
   }
   if (row) return toState(row);
 
