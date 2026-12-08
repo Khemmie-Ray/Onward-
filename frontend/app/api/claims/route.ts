@@ -139,17 +139,10 @@ export async function POST(request: Request) {
 
     if (deducted) {
       try {
-        console.log("[claims] DEDUCT DEBUG", {
-          points,
-          typeof_points: typeof points,
-          delta_being_sent: -points,
-          balance_read: balanceRow.balance,
-        });
-        
         await awardPoints({
           userId: user.id,
           delta: points,
-          source: "claim_redemption",
+          source: "claim_refund",
           referenceId: `${claimId}:refund`,
           metadata: { claim_row_id: claimRowId, refund: true },
         });

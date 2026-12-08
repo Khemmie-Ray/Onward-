@@ -53,6 +53,7 @@ export type PointSource =
   | "streak_milestone"
   | "contest_win"
   | "claim_redemption"
+  | "claim_refund"
   | "manual_adjustment"
   | "daily_quest"
   | "monthly_quest"
@@ -119,7 +120,9 @@ export type GasTopupOutcome =
   | "topped"
   | "faucet_declined"
   | "faucet_failed"
-  | "error";
+  | "error"
+  | "backup_topped"
+  | "backup_failed";
 
 export type DbGasTopup = {
   id: number;
@@ -279,6 +282,22 @@ export type DbPointClaim = {
   created_at: string;
   confirmed_at: string | null;
   claim_id: string | null;
+  mode: "signer" | "user";
+  voucher_deadline: string | null;
+  fallback_reason: string | null;
+};
+
+export type DbWelcomeReward = {
+  user_id: string;
+  wallet: string;
+  amount_g: number;
+  status: "offered" | "claimed" | "expired";
+  offered_at: string;
+  expires_at: string;
+  verified_at: string | null;
+  claimed_at: string | null;
+  tx_hash: string | null;
+  updated_at: string;
 };
 
 export type DbSpendEvent = {
@@ -869,6 +888,16 @@ export type Database = {
         Row: DbPartner;
         Insert: Partial<DbPartner> & { user_id: string; share_token: string };
         Update: Partial<DbPartner>;
+        Relationships: [];
+      };
+      welcome_rewards: {
+        Row: DbWelcomeReward;
+        Insert: Pick<
+          DbWelcomeReward,
+          "user_id" | "wallet" | "amount_g" | "expires_at"
+        > &
+          Partial<DbWelcomeReward>;
+        Update: Partial<DbWelcomeReward>;
         Relationships: [];
       };
       gas_topups: {
