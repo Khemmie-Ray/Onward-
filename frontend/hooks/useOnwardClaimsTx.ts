@@ -7,13 +7,20 @@ import {
   useSwitchChain,
   useWalletClient,
 } from "wagmi";
-import type { Hash } from "viem";
+import type { Abi, Address, Hash } from "viem";
 import { celo } from "viem/chains";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
-import { onwardClaimsAbi } from "@/constants/abis";
+import { onwardBadgesAbi, onwardClaimsAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export type GasPurpose = "claim" | "welcome" | "badge" | "streak";
+
+export const BADGES_TARGET = {
+  address: CONTRACT_ADDRESSES.onwardBadges,
+  abi: onwardBadgesAbi,
+} as const;
 
 /** The wallet couldn't get CELO for the network fee. */
 export class NoGasError extends Error {
@@ -37,7 +44,7 @@ export function useOnwardClaimsTx() {
   }, [chainId, walletClient]);
 
   const ensureGas = useCallback(
-    async (needed: bigint, purpose: "claim" | "welcome") => {
+    async (needed: bigint, purpose: GasPurpose) => {
       if (!client || !address)
         throw new Error("Celo connection is unavailable.");
       let balance = await client.getBalance({ address });
@@ -62,9 +69,13 @@ export function useOnwardClaimsTx() {
 
   const send = useCallback(
     async (
-      functionName: "claim" | "claimWelcome",
+      functionName: string,
       args: readonly unknown[],
-      purpose: "claim" | "welcome",
+      purpose: GasPurpose,
+      target: { address: Address; abi: Abi } = {
+        address: CONTRACT_ADDRESSES.onwardClaims,
+        abi: onwardClaimsAbi,
+      },
     ): Promise<Hash> => {
       if (!client || !address) throw new Error("Your wallet isn't ready yet.");
       if (chainRef.current !== celo.id) {
@@ -77,8 +88,8 @@ export function useOnwardClaimsTx() {
 
       const call = {
         account: address,
-        address: CONTRACT_ADDRESSES.onwardClaims,
-        abi: onwardClaimsAbi,
+        address: target.address,
+        abi: target.abi,
         functionName,
         args,
       } as const;
