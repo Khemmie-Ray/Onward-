@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { useStreakClaim } from "@/hooks/useStreakClaim";
 import { useStreakRewards, type StreakReward } from "@/hooks/useStreakRewards";
 import { MilestoneSection } from "./MilestoneSection";
 import { MilestoneTile } from "./MilestoneTile";
@@ -12,24 +12,12 @@ import { SECTION_META, streakIcon, toRoman } from "./milestoneDisplay";
 
 export function StreakMilestones() {
   const { streak, isLoading, isError } = useStreakRewards();
-  const authFetch = useAuthFetch();
+  const claimStreak = useStreakClaim();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
   const claim = useMutation({
-    mutationFn: async (day: number) => {
-      const res = await authFetch("/api/streak/claim", {
-        method: "POST",
-        body: JSON.stringify({ day }),
-      });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        throw new Error(
-          json.error ?? "We couldn't release this reward. Please try again.",
-        );
-      }
-      return json;
-    },
+    mutationFn: (day: number) => claimStreak(day),
     onMutate: () => setError(null),
     onError: (e: Error) => setError(e.message),
     onSettled: () => qc.invalidateQueries({ queryKey: ["streak", "rewards"] }),
