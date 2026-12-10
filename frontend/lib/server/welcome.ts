@@ -70,7 +70,6 @@ async function markMilestoneDone(userId: string) {
 }
 
 async function finishOffer(row: DbWelcomeReward): Promise<DbWelcomeReward> {
-  // Past the window: paid on-chain after all, or expired (milestone points instead).
   let claimed = false;
   try {
     claimed = await hasClaimedWelcome(plainWallet(row.wallet));
@@ -93,7 +92,6 @@ async function finishOffer(row: DbWelcomeReward): Promise<DbWelcomeReward> {
   return (data as DbWelcomeReward | null) ?? { ...row, status };
 }
 
-/** Whether this user can be offered the welcome reward right now. */
 async function eligible(userId: string, wallet: Address, joinedAt: string) {
   const { data: milestone } = await supabaseAdmin
     .from("user_milestones")
@@ -117,13 +115,17 @@ async function eligible(userId: string, wallet: Address, joinedAt: string) {
     if (t < Date.parse(joinedAt) || t < STARTS_AT) return null;
   }
 
-  if (!(await isVerifiedCached(userId, wallet))) return null;
+  if (!(await isVerifiedCached(userId, wallet, { recheckUnverified: true })))
+    return null;
   if ((await currentReward()) === 0n) return null;
   if (await hasClaimedWelcome(wallet)) return null;
   return { verifiedAt };
 }
 
-export async function getWelcomeState(userId: string): Promise<WelcomeState> {
+export async function getWelcomeState(
+  userId: string,
+  opts: { strict?: boolean } = {},
+): Promise<WelcomeState> {
   const { data: existing } = await supabaseAdmin
     .from("welcome_rewards")
     .select("*")
@@ -166,6 +168,7 @@ export async function getWelcomeState(userId: string): Promise<WelcomeState> {
     ok = await eligible(userId, wallet, user.created_at);
   } catch (err) {
     console.error("[welcome] eligibility check failed", err);
+    if (opts.strict) throw err;
     return toState(null);
   }
   if (!ok) return toState(null);
@@ -197,12 +200,15 @@ export async function getWelcomeState(userId: string): Promise<WelcomeState> {
   return toState((again as DbWelcomeReward | null) ?? null);
 }
 
-/** True while the G$ welcome replaces the milestone's points for this user. */
 export async function welcomeBlocksMilestone(
   userId: string,
 ): Promise<WelcomeState | null> {
-  const state = await getWelcomeState(userId);
-  return state.state === "offered" ? state : null;
+  try {
+    const state = await getWelcomeState(userId, { strict: true });
+    return state.state === "offered" ? state : null;
+  } catch {
+    return { state: "none", amount_g: null, expires_at: null };
+  }
 }
 
 export async function issueWelcomeVoucher(
@@ -297,7 +303,6 @@ export async function confirmWelcome(
   return { ok: true, state: "claimed" };
 }
 
-/** Closes every offer past its window (cron). */
 export async function sweepExpiredWelcomes() {
   const { data: rows } = await supabaseAdmin
     .from("welcome_rewards")

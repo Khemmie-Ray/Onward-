@@ -39,8 +39,14 @@ export function WelcomeReward() {
   const authFetch = useAuthFetch();
   const queryClient = useQueryClient();
   const { address } = useConnection();
-  const { isVerified } = useIdentityContext();
+  const { isVerified, status: identityStatus } = useIdentityContext();
   const tx = useOnwardClaimsTx();
+
+  // Seen "not verified" this visit, then "verified": they just verified here.
+  const [sawUnverified, setSawUnverified] = useState(false);
+  if (identityStatus === "not_verified" && !sawUnverified)
+    setSawUnverified(true);
+  const justVerified = sawUnverified && isVerified;
 
   const { data } = useQuery({
     queryKey: welcomeQueryKey(address),
@@ -52,6 +58,13 @@ export function WelcomeReward() {
     enabled: Boolean(address) && isVerified,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
+    // Right after verifying, keep asking for about 10 minutes until the offer shows.
+    refetchInterval: (query) =>
+      justVerified &&
+      query.state.data?.state === "none" &&
+      query.state.dataUpdateCount < 30
+        ? 20_000
+        : false,
   });
 
   const [dismissed, setDismissed] = useState(false);
