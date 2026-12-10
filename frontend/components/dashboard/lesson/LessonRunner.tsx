@@ -23,7 +23,6 @@ import { feedbackFor, gradeLessonCard } from "@/lib/lessons/grade";
 import { UNGRADED_CARD_TYPES } from "@/lib/learn/grading";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 
-/** The learner's first answer to a card. This is what gets graded. */
 type Answer = {
   cardIndex: number;
   answer: CardAnswer;
@@ -53,6 +52,7 @@ type CompletionState = {
   badgeTokenId: string | null;
   alreadyMinted: boolean;
   onchainError: string | null;
+  collectable: boolean | null;
 };
 
 export function LessonRunner({
@@ -116,7 +116,7 @@ export function LessonRunner({
       ...prev.filter((a) => a.cardIndex !== cardIndex),
       { cardIndex, answer, correct },
     ]);
-  
+
     if (!correct) {
       setSteps((prev) =>
         prev.some((s) => s.card === cardIndex && s.retry)
@@ -168,6 +168,7 @@ export function LessonRunner({
       badgeTokenId: null,
       alreadyMinted: false,
       onchainError: null,
+      collectable: null,
     });
 
     try {
@@ -219,6 +220,7 @@ export function LessonRunner({
               badgeTokenId: data.onchain?.badgeTokenId ?? null,
               alreadyMinted: data.onchain?.alreadyMinted === true,
               onchainError: data.onchain?.onchainError ?? null,
+              collectable: data.onchain?.collectable === true,
             }
           : prev,
       );
@@ -269,6 +271,7 @@ export function LessonRunner({
         badgeTokenId={completion.badgeTokenId}
         alreadyMinted={completion.alreadyMinted}
         onchainError={completion.onchainError}
+        collectable={completion.collectable}
         onNext={onChooseNext}
         onExit={onExit}
         trackTitle={trackTitle}
