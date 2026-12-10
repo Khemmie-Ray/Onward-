@@ -1,4 +1,3 @@
-// frontend/lib/data/partners.ts
 import { getAddress, isAddress, type Address } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isVerifiedOnchain } from "@/lib/onchain/identity";
@@ -14,11 +13,10 @@ import {
   type FlowVoteStatus,
 } from "@/lib/onchain/flow-votes";
 import { SEASON_START } from "@/lib/season";
+import { sectionContentEnabled } from "@/lib/learn/section-content";
 
 export type { FlowVoteStatus, FlowVoteHistory };
 
-// Types are shared with the client component, which imports them with
-// `import type`, so none of this file's server code reaches the browser.
 export type PartnerReferralStatus =
   | "verified_onward"
   | "verified"
@@ -26,27 +24,25 @@ export type PartnerReferralStatus =
 
 export type PartnerReferral = {
   name: string;
-  wallet: string; // shortened, never the full address
+  wallet: string;
   joinedAt: string;
   lastActiveAt: string;
   status: PartnerReferralStatus;
   verifiedAt: string | null;
-  /** Flow State vote for Onward. "unknown" for unverified people (they can't vote). */
   vote: FlowVoteStatus;
-  /** Times they voted for Onward this season, and which epochs. null = unknown. */
   voteHistory: FlowVoteHistory | null;
+  active: boolean | null;
+  qualified: boolean | null;
 };
 
-/** Someone who used the partner's code but couldn't be counted, and why. */
 export type PartnerMissedReferral = {
   name: string;
-  wallet: string; // shortened
+  wallet: string; 
   triedAt: string;
   reason: string;
 };
 
 export type PartnerStats = {
-  // wallet is the partner's own full address, so they can confirm the page is theirs.
   partner: {
     name: string;
     wallet: string;
@@ -55,30 +51,20 @@ export type PartnerStats = {
     referralCode: string | null;
   };
   referrals: PartnerReferral[];
-  /** Code used but not counted (account already existed, already invited, ...). */
   missed: PartnerMissedReferral[];
-  /** False until Onward's Flow State recipient is set: the vote column is hidden. */
   votesEnabled: boolean;
-  /** Epochs configured (FLOW_EPOCHS), how many in the season, how many started. */
   epochs: { configured: boolean; total: number; soFar: number };
   checkedAt: string;
 };
 
-// Share tokens are 32 lowercase hex characters (see new_partner_token()).
 const TOKEN_PATTERN = /^[a-f0-9]{32}$/;
 
-// Unverified referrals older than this get a fresh on-chain check, so a
-// partner sees people who verified since the last visit.
 const RECHECK_AFTER_MS = 60 * 60 * 1000;
 const MAX_RECHECKS_PER_LOAD = 40;
 const RECHECK_CONCURRENCY = 5;
 
 const shortWallet = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
 
-/**
- * Stats for the partner whose share link this is, or null when the token is
- * malformed, unknown or switched off (the page then shows a 404).
- */
 export async function loadPartnerByToken(
   token: string,
 ): Promise<PartnerStats | null> {
@@ -105,6 +91,8 @@ export async function loadPartnerByToken(
   });
   if (error) throw new Error(`partner_referrals: ${error.message}`);
 
+  const activity = await loadActivity(partner.user_id);
+
   // Only verified people can vote, so only their ballots are read.
   const verifiedWallets = (rows ?? [])
     .filter((r) => r.is_verified)
@@ -127,6 +115,7 @@ export async function loadPartnerByToken(
       : r.is_verified
         ? "verified"
         : "not_verified";
+    const active = activity ? (activity.get(r.user_id) ?? false) : null;
     // Onward's own record first, then the GoodID event on Celo.
     const verifiedAt =
       status === "not_verified"
@@ -149,6 +138,8 @@ export async function loadPartnerByToken(
               epochs: [],
             })
           : null,
+      active,
+      qualified: active === null ? null : r.is_verified && active,
     };
   });
 
@@ -170,6 +161,34 @@ export async function loadPartnerByToken(
     },
     checkedAt: new Date().toISOString(),
   };
+}
+
+type ActivityRow = {
+  user_id: string;
+  lessons: number;
+  legacy_lessons: number;
+  rounds: number;
+};
+
+async function loadActivity(
+  partnerId: string,
+): Promise<Map<string, boolean> | null> {
+  const { data, error } = await supabaseAdmin.rpc("partner_referral_activity", {
+    p_partner: partnerId,
+  });
+  if (error) {
+    console.error("[partners] activity read failed", error.message);
+    return null;
+  }
+  const rows = (data ?? []) as unknown as ActivityRow[];
+  const useSections = sectionContentEnabled();
+  return new Map(
+    rows.map((a) => [
+      a.user_id,
+      Number(useSections ? a.lessons : a.legacy_lessons) > 0 ||
+        Number(a.rounds) > 0,
+    ]),
+  );
 }
 
 const MISSED_REASON: Record<string, string> = {
@@ -239,7 +258,7 @@ async function refreshStaleVerifications(partnerId: string) {
       try {
         verified = await isVerifiedOnchain(next.wallet_address as Address);
       } catch {
-        continue; 
+        continue;
       }
       await supabaseAdmin
         .from("users")
