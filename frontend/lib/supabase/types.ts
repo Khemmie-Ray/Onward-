@@ -136,7 +136,9 @@ export type DbGasTopup = {
     | "ubi"
     | "freeze"
     | "restore"
-    | "other";
+    | "other"
+    | "badge"
+    | "streak";
   outcome: GasTopupOutcome;
   detail: string | null;
   balance_before: string | null;
@@ -991,6 +993,15 @@ export type Database = {
           verified_on_onward: boolean;
           onward_verified_at: string | null;
           goodid_verified_at: string | null;
+        }[];
+      };
+      partner_referral_activity: {
+        Args: { p_partner: string };
+        Returns: {
+          user_id: string;
+          lessons: number;
+          legacy_lessons: number;
+          rounds: number;
         }[];
       };
       admin_partner_overview: {

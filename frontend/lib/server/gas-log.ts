@@ -10,6 +10,8 @@ export const GAS_PURPOSES = [
   "freeze",
   "restore",
   "other",
+  "badge",
+  "streak",
 ] as const;
 export type GasPurpose = (typeof GAS_PURPOSES)[number];
 

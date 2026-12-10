@@ -89,8 +89,9 @@ export async function POST(
         badgeTokenId: existing.badge_token_id
           ? String(existing.badge_token_id)
           : "0",
-        alreadyMinted: true,
+        alreadyMinted: Boolean(existing.badge_token_id),
         onchainError: null,
+        collectable: !existing.badge_token_id,
       },
     });
   }
@@ -160,31 +161,36 @@ export async function POST(
     badgeTokenId: string;
     alreadyMinted: boolean;
     onchainError: string | null;
+    collectable: boolean;
   } = {
     badgeTxHash: null,
     badgeTokenId: "0",
     alreadyMinted: false,
     onchainError: null,
+    collectable: user.is_verified === true,
   };
 
-  try {
-    const result = await mintModuleBadge({
-      userWallet: user.wallet_address as Address,
-      moduleSlug: slug,
-    });
+  if (!onchain.collectable) {
+    try {
+      const result = await mintModuleBadge({
+        userWallet: user.wallet_address as Address,
+        moduleSlug: slug,
+      });
 
-    invalidateBadges(user.wallet_address as string);
+      invalidateBadges(user.wallet_address as string);
 
-    onchain = {
-      badgeTxHash: result.txHash,
-      badgeTokenId: result.badgeTokenId.toString(),
-      alreadyMinted: result.alreadyMinted,
-      onchainError: null,
-    };
-  } catch (err) {
-    console.error("[learn complete] badge mint failed", err);
-    onchain.onchainError =
-      err instanceof Error ? err.message : "Badge mint failed";
+      onchain = {
+        badgeTxHash: result.txHash,
+        badgeTokenId: result.badgeTokenId.toString(),
+        alreadyMinted: result.alreadyMinted,
+        onchainError: null,
+        collectable: false,
+      };
+    } catch (err) {
+      console.error("[learn complete] badge mint failed", err);
+      onchain.onchainError =
+        err instanceof Error ? err.message : "Badge mint failed";
+    }
   }
 
   const { data: completion, error: insertErr } = await supabaseAdmin
@@ -263,7 +269,11 @@ export async function POST(
 
 // ─── New course tables ──────────────────────────────────────────────────────
 
-type AuthedUser = { id: string; wallet_address: string };
+type AuthedUser = {
+  id: string;
+  wallet_address: string;
+  is_verified?: boolean | null;
+};
 type CardRow = {
   order_index: number;
   type: string;
@@ -304,8 +314,9 @@ function alreadyComplete(completion: DbSectionCompletion) {
       badgeTokenId: completion.badge_token_id
         ? String(completion.badge_token_id)
         : "0",
-      alreadyMinted: true,
+      alreadyMinted: Boolean(completion.badge_token_id),
       onchainError: null,
+      collectable: !completion.badge_token_id,
     },
   });
 }
@@ -372,26 +383,30 @@ async function completeSection(
     badgeTokenId: string;
     alreadyMinted: boolean;
     onchainError: string | null;
+    collectable: boolean;
   } = {
     badgeTxHash: null,
     badgeTokenId: "0",
     alreadyMinted: false,
     onchainError: null,
+    collectable: user.is_verified === true,
   };
 
-  try {
-    const result = await mintModuleBadge({
-      userWallet: user.wallet_address as Address,
-      moduleSlug: slug,
-    });
-    invalidateBadges(user.wallet_address);
-    onchain.badgeTxHash = result.txHash;
-    onchain.badgeTokenId = result.badgeTokenId.toString();
-    onchain.alreadyMinted = result.alreadyMinted;
-  } catch (err) {
-    console.error("[learn complete] badge mint failed", err);
-    onchain.onchainError =
-      err instanceof Error ? err.message : "Badge mint failed";
+  if (!onchain.collectable) {
+    try {
+      const result = await mintModuleBadge({
+        userWallet: user.wallet_address as Address,
+        moduleSlug: slug,
+      });
+      invalidateBadges(user.wallet_address);
+      onchain.badgeTxHash = result.txHash;
+      onchain.badgeTokenId = result.badgeTokenId.toString();
+      onchain.alreadyMinted = result.alreadyMinted;
+    } catch (err) {
+      console.error("[learn complete] badge mint failed", err);
+      onchain.onchainError =
+        err instanceof Error ? err.message : "Badge mint failed";
+    }
   }
 
   let completion: DbSectionCompletion | null;
@@ -434,7 +449,7 @@ async function completeSection(
         flow: "learn_sections",
       },
     });
-    
+
     pointsAwarded = pointsResult.wasNew ? access.section.points_reward : 0;
     newPointsBalance = pointsResult.newBalance;
     await supabaseAdmin

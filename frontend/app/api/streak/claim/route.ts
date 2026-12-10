@@ -14,7 +14,8 @@ import {
   isStale,
   reconcileStreakClaim,
 } from "@/lib/server/streak-claims";
-import { getReserveBalance } from "@/lib/onchain/claims";
+import { getReserveBalance, signStreakVoucher } from "@/lib/onchain/claims";
+import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 import type { DbStreakRewardClaim } from "@/lib/supabase/types";
 
 const MILESTONES = new Set([7, 14, 30, 60]);
@@ -26,7 +27,9 @@ export async function POST(request: Request) {
   if ("error" in auth) return auth.error;
   const { user } = auth;
 
-  let body: { day?: number };
+  // self: return a voucher so the learner's wallet claims it.
+  // fallback: the signer pays (after the learner's wallet couldn't).
+  let body: { day?: number; self?: boolean; fallback?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -115,7 +118,12 @@ export async function POST(request: Request) {
   if (row?.status === "paid") {
     return NextResponse.json({ error: "Already claimed." }, { status: 409 });
   }
-  if (row?.status === "pending" && !isStale(row)) {
+  if (
+    row?.status === "pending" &&
+    !isStale(row) &&
+    !body.self &&
+    !body.fallback
+  ) {
     return NextResponse.json(
       { error: "Your reward is on its way. Give it a minute." },
       { status: 409 },
@@ -171,13 +179,40 @@ export async function POST(request: Request) {
     row = inserted as DbStreakRewardClaim;
   }
 
+  if (body.self) {
+    try {
+      const deadline = Math.floor(Date.now() / 1000) + 15 * 60;
+      const signature = await signStreakVoucher({
+        userWallet: wallet,
+        day,
+        deadline,
+      });
+      return NextResponse.json({
+        voucher: {
+          contract: CONTRACT_ADDRESSES.onwardClaims,
+          day,
+          deadline,
+          signature,
+        },
+        amount_g: rewardWholeG,
+      });
+    } catch (e) {
+      console.error("[streak claim] voucher signing failed", e);
+      await reconcileStreakClaim(row, wallet, "voucher signing failed");
+      return NextResponse.json(
+        { error: "Network busy, try again." },
+        { status: 502 },
+      );
+    }
+  }
+
   let txHash: `0x${string}`;
   try {
     txHash = await streakClaimOnchain(wallet, day);
   } catch (e) {
     console.error("[streak claim] payment errored", e);
     const message = e instanceof Error ? e.message : String(e);
-    
+
     const outcome = await reconcileStreakClaim(row, wallet, message);
     if (outcome === "paid") {
       return NextResponse.json({

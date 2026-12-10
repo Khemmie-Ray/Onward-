@@ -8,6 +8,7 @@ const FRESH_IF_UNVERIFIED_MS = 5 * 60 * 1000;
 export async function isVerifiedCached(
   userId: string,
   walletAddress: Address,
+  opts: { recheckUnverified?: boolean } = {},
 ): Promise<boolean> {
   const { data: user } = await supabaseAdmin
     .from("users")
@@ -21,8 +22,9 @@ export async function isVerifiedCached(
     : 0;
   const age = Date.now() - checkedAt;
   const window = cached ? FRESH_IF_VERIFIED_MS : FRESH_IF_UNVERIFIED_MS;
+  const trustCache = cached || !opts.recheckUnverified;
 
-  if (checkedAt > 0 && age < window) {
+  if (trustCache && checkedAt > 0 && age < window) {
     return cached;
   }
 

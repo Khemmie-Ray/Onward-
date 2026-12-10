@@ -23,7 +23,7 @@ export default async function PartnerPage({
 
   return (
     <div className="min-h-screen bg-canvas text-indigo">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5 md:px-8">
+      <header className="mx-auto flex w-full lg:w-[90%] md:w-[90%] items-center justify-between px-5 py-5 md:px-8">
         <Link href="/" aria-label="Onward home">
           <Image
             src="/images/m-logo.png"
@@ -34,7 +34,7 @@ export default async function PartnerPage({
           />
         </Link>
       </header>
-      <main className="mx-auto w-full max-w-5xl px-5 pb-12 md:px-8">
+      <main className="mx-auto w-full lg:w-[90%] md:w-[90%] px-5 pb-12 md:px-8">
         <PartnerReferrals stats={stats} />
       </main>
     </div>

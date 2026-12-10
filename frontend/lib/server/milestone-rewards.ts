@@ -211,7 +211,7 @@ function parseMilestoneParams(raw: unknown): MilestoneParams {
 
 export type ClaimMilestoneResult =
   | { ok: true; points: number }
-  | { ok: false; status: 404 | 409; error: string };
+  | { ok: false; status: 404 | 409 | 503; error: string };
 
 export async function claimMilestone(
   userId: string,
@@ -255,6 +255,14 @@ export async function claimMilestone(
 
   if (def.id === WELCOME_MILESTONE_ID) {
     const offer = await welcomeBlocksMilestone(userId);
+    if (offer && offer.state !== "offered") {
+      return {
+        ok: false,
+        status: 503,
+        error:
+          "We couldn't check your welcome reward just now. Try again in a minute.",
+      };
+    }
     if (offer) {
       return {
         ok: false,

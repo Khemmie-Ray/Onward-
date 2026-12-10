@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Loader2, Check, Lock, Flame, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { useStreakClaim } from "@/hooks/useStreakClaim";
 import { EXPLORER_BASE } from "@/constants/contracts/address";
 
 type MilestoneState = "locked" | "claimable" | "claimed" | "pending";
@@ -23,6 +24,7 @@ type StatusResp = {
 
 export function StreakRewards() {
   const authFetch = useAuthFetch();
+  const claimStreak = useStreakClaim();
   const qc = useQueryClient();
   const [claimingDay, setClaimingDay] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,15 +42,7 @@ export function StreakRewards() {
   });
 
   const claim = useMutation({
-    mutationFn: async (day: number) => {
-      const res = await authFetch("/api/streak/claim", {
-        method: "POST",
-        body: JSON.stringify({ day }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? "Claim failed");
-      return json;
-    },
+    mutationFn: (day: number) => claimStreak(day),
     onMutate: (day) => {
       setClaimingDay(day);
       setError(null);

@@ -2,6 +2,13 @@
     { "type": "constructor", "inputs": [], "stateMutability": "nonpayable" },
     {
       "type": "function",
+      "name": "MINT_TYPEHASH",
+      "inputs": [],
+      "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "UPGRADE_INTERFACE_VERSION",
       "inputs": [],
       "outputs": [{ "name": "", "type": "string", "internalType": "string" }],
@@ -63,6 +70,13 @@
         { "name": "wasPaidDirect", "type": "bool", "internalType": "bool" }
       ],
       "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "domainSeparator",
+      "inputs": [],
+      "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
+      "stateMutability": "view"
     },
     {
       "type": "function",
@@ -130,6 +144,19 @@
       "inputs": [
         { "name": "user", "type": "address", "internalType": "address" },
         { "name": "slug", "type": "string", "internalType": "string" }
+      ],
+      "outputs": [
+        { "name": "tokenId", "type": "uint256", "internalType": "uint256" }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "mintWithVoucher",
+      "inputs": [
+        { "name": "slug", "type": "string", "internalType": "string" },
+        { "name": "deadline", "type": "uint256", "internalType": "uint256" },
+        { "name": "signature", "type": "bytes", "internalType": "bytes" }
       ],
       "outputs": [
         { "name": "tokenId", "type": "uint256", "internalType": "uint256" }
@@ -869,6 +896,7 @@
     { "type": "error", "name": "FailedCall", "inputs": [] },
     { "type": "error", "name": "InsufficientReserve", "inputs": [] },
     { "type": "error", "name": "InvalidInitialization", "inputs": [] },
+    { "type": "error", "name": "InvalidVoucher", "inputs": [] },
     { "type": "error", "name": "NoPendingClaim", "inputs": [] },
     { "type": "error", "name": "NotInitializing", "inputs": [] },
     { "type": "error", "name": "NotSigner", "inputs": [] },
@@ -904,6 +932,7 @@
       ]
     },
     { "type": "error", "name": "UpgradeAlreadyRenounced", "inputs": [] },
+    { "type": "error", "name": "VoucherExpired", "inputs": [] },
     { "type": "error", "name": "ZeroAddress", "inputs": [] },
     { "type": "error", "name": "ZeroAmount", "inputs": [] }
   ]

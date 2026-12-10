@@ -60,10 +60,13 @@ function retryDelay(res: Response | null, attempt: number): number {
   if (Number.isFinite(reset) && reset > 0) {
     return reset > 1000 ? reset : reset * 1000;
   }
-  return Math.min(60_000, 5000 * 2 ** attempt); 
+  return Math.min(60_000, 5000 * 2 ** attempt);
 }
 
-async function blockscout<T>(params: Record<string, string>): Promise<T[]> {
+async function blockscout<T>(
+  params: Record<string, string>,
+  maxAttempts = MAX_ATTEMPTS,
+): Promise<T[]> {
   const url = new URL(BLOCKSCOUT);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   if (process.env.BLOCKSCOUT_API_KEY) {
@@ -71,7 +74,7 @@ async function blockscout<T>(params: Record<string, string>): Promise<T[]> {
   }
 
   let lastProblem = "";
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await waitForSlot();
     let res: Response;
     try {
@@ -90,7 +93,7 @@ async function blockscout<T>(params: Record<string, string>): Promise<T[]> {
           ? "rate limited (429)"
           : `server error (${res.status})`;
       const wait = retryDelay(res, attempt);
-      
+
       nextSlot = Math.max(nextSlot, Date.now() + wait);
       await sleep(wait);
       continue;
@@ -232,7 +235,6 @@ async function syncGdTransfers(
     });
     if (page.length === 0) return [written, true];
 
-
     const seen = new Map<string, number>();
     const rows = page
       .filter(
@@ -287,6 +289,76 @@ async function isContract(address: string): Promise<boolean> {
   );
 }
 
+// GoodID's identity record, read straight from the contract. Used when
+// Blockscout's log search times out. Only the first five fields are decoded,
+// which works for every IdentityV2/V3/V4 layout.
+const IDENTITY_ABI = [
+  {
+    name: "identities",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "", type: "address" }],
+    outputs: [
+      { name: "dateAuthenticated", type: "uint256" },
+      { name: "dateAdded", type: "uint256" },
+      { name: "did", type: "string" },
+      { name: "whitelistedOnChainId", type: "uint256" },
+      { name: "status", type: "uint8" },
+    ],
+  },
+  {
+    name: "oldIdentity",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+] as const;
+
+let oldIdentity: `0x${string}` | null | undefined;
+
+async function dateAddedOn(identity: `0x${string}`, address: string) {
+  const r = await rpc.readContract({
+    address: identity,
+    abi: IDENTITY_ABI,
+    functionName: "identities",
+    args: [address as `0x${string}`],
+  });
+  return Number(r[1]);
+}
+
+/**
+ * When the wallet was whitelisted on GoodID, from the contract itself:
+ * seconds, or null if it isn't. Checks the previous identity contract too,
+ * for people verified before GoodDollar migrated.
+ */
+async function whitelistedAtFromChain(address: string): Promise<number | null> {
+  const added = await dateAddedOn(IDENTITY as `0x${string}`, address);
+  if (added > 0) return added;
+
+  if (oldIdentity === undefined) {
+    try {
+      const old = await rpc.readContract({
+        address: IDENTITY as `0x${string}`,
+        abi: IDENTITY_ABI,
+        functionName: "oldIdentity",
+      });
+      oldIdentity = /^0x0{40}$/i.test(old) ? null : old;
+    } catch {
+      oldIdentity = null;
+    }
+  }
+  if (oldIdentity) {
+    try {
+      const oldAdded = await dateAddedOn(oldIdentity, address);
+      if (oldAdded > 0) return oldAdded;
+    } catch {
+      // older layout; nothing more to read
+    }
+  }
+  return null;
+}
+
 /** Contract check and GoodID whitelist events for wallets that interacted. */
 async function syncAddresses(
   opts: Options,
@@ -313,29 +385,48 @@ async function syncAddresses(
       if (!contract) {
         let logs: RawLog[];
         try {
-          logs = await blockscout<RawLog>({
-            module: "logs",
-            action: "getLogs",
-            fromBlock: "0",
-            toBlock: "latest",
-            address: IDENTITY,
-            topic0: WHITELISTED_ADDED_TOPIC,
-            topic1: pad(address),
-            topic0_1_opr: "and",
-          });
+          // Two tries only: on a timeout, read the contract instead.
+          logs = await blockscout<RawLog>(
+            {
+              module: "logs",
+              action: "getLogs",
+              fromBlock: "0",
+              toBlock: "latest",
+              address: IDENTITY,
+              topic0: WHITELISTED_ADDED_TOPIC,
+              topic1: pad(address),
+              topic0_1_opr: "and",
+            },
+            2,
+          );
           failuresInARow = 0;
         } catch (err) {
-          // Leave this wallet unchecked so a later run retries it.
-          failuresInARow++;
-          opts.log?.(
-            `whitelist lookup failed for ${address}: ${err instanceof Error ? err.message : err}`,
-          );
-          if (failuresInARow >= 5) {
-            throw new Error(
-              "GoodID lookups keep failing on Blockscout. Progress is saved; try again later.",
+          try {
+            const at = await whitelistedAtFromChain(address);
+            logs = at
+              ? [
+                  {
+                    // No log to point at: key the row by wallet instead.
+                    transactionHash: `identity:${address}`,
+                    logIndex: "0x0",
+                    timeStamp: `0x${at.toString(16)}`,
+                  } as RawLog,
+                ]
+              : [];
+            failuresInARow = 0;
+          } catch (rpcErr) {
+            // Leave this wallet unchecked so a later run retries it.
+            failuresInARow++;
+            opts.log?.(
+              `whitelist lookup failed for ${address}: ${err instanceof Error ? err.message : err}; contract read: ${rpcErr instanceof Error ? rpcErr.message : rpcErr}`,
             );
+            if (failuresInARow >= 5) {
+              throw new Error(
+                "GoodID lookups keep failing. Progress is saved; try again later.",
+              );
+            }
+            continue;
           }
-          continue;
         }
         const rows = logs.map((l) => ({
           tx_hash: l.transactionHash.toLowerCase(),

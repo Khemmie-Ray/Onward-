@@ -21,7 +21,13 @@ import { SEASON_LABEL, SEASON_START } from "@/lib/season";
 
 const PAGE_SIZE = 10;
 
-type Filter = "all" | "verified" | "not_verified" | "not_voting";
+type Filter =
+  | "all"
+  | "qualified"
+  | "needs_activity"
+  | "verified"
+  | "not_verified"
+  | "not_voting";
 type Scope = "season" | "all";
 
 const SEASON_START_MS = Date.parse(`${SEASON_START}T00:00:00Z`);
@@ -29,6 +35,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
+  { key: "qualified", label: "Qualified" },
+  { key: "needs_activity", label: "Needs a lesson or game" },
   { key: "verified", label: "Verified" },
   { key: "not_verified", label: "Not verified" },
 ];
@@ -70,6 +78,9 @@ function historyText(h: FlowVoteHistory | null, epochs: Epochs): string | null {
   if (h.times === 0) return "No votes this season";
   return `Voted ${h.times} time${h.times === 1 ? "" : "s"} this season`;
 }
+
+const needsActivity = (r: PartnerReferral) =>
+  r.status !== "not_verified" && r.active === false;
 
 const needsVote = (r: PartnerReferral) =>
   r.status !== "not_verified" &&
@@ -126,6 +137,8 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     const onOnward = scoped.filter((r) => r.status === "verified_onward");
     return {
       referred: scoped.length,
+      qualified: scoped.filter((r) => r.qualified === true).length,
+      activityKnown: scoped.every((r) => r.active !== null),
       onOnward: onOnward.length,
       already: scoped.filter((r) => r.status === "verified").length,
       notVerified: scoped.filter((r) => r.status === "not_verified").length,
@@ -138,6 +151,9 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   }, [scoped, checkedAt]);
 
   const rows = useMemo(() => {
+    if (filter === "qualified")
+      return scoped.filter((r) => r.qualified === true);
+    if (filter === "needs_activity") return scoped.filter(needsActivity);
     if (filter === "verified")
       return scoped.filter((r) => r.status !== "not_verified");
     if (filter === "not_verified")
@@ -151,7 +167,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   const visible = rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
   const rate =
     totals.referred > 0
-      ? Math.round((totals.onOnward / totals.referred) * 100)
+      ? Math.round((totals.qualified / totals.referred) * 100)
       : 0;
   const sinceMs = Date.parse(partner.since);
   const beforePartnership = (r: PartnerReferral) =>
@@ -219,15 +235,22 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         </p>
       )}
 
-      <section
-        className={`grid grid-cols-2 gap-3 ${votesEnabled ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}
-      >
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Tile label="People referred" value={totals.referred} />
+        <Tile
+          label="Qualified"
+          value={totals.activityKnown ? totals.qualified : "-"}
+          note={
+            totals.activityKnown
+              ? `${rate}% of referrals · verified and did a lesson or game`
+              : "Couldn't check activity just now. Refresh in a moment."
+          }
+          accent
+        />
         <Tile
           label="Verified on Onward"
           value={totals.onOnward}
-          note={`${rate}% of referrals · ${totals.verifiedThisWeek} this week`}
-          accent
+          note={`Verified after joining · ${totals.verifiedThisWeek} this week`}
         />
         <Tile
           label="Already verified"
@@ -266,7 +289,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
           </button>
         </div>
 
-        <div className="mt-4 inline-flex gap-1 rounded-full bg-canvas-warm p-1">
+        <div className="mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-3xl bg-canvas-warm p-1">
           {filters.map((f) => (
             <button
               key={f.key}
@@ -314,6 +337,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
                     </div>
                     <StatusPill status={r.status} />
                   </div>
+                  <QualifiedPill r={r} />
                   {votesEnabled && <VotePill vote={r.vote} />}
                   {votesEnabled && historyText(r.voteHistory, epochs) && (
                     <p className="mt-1 text-[11px] text-fg-soft">
@@ -394,10 +418,13 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
       {missed.length > 0 && <MissedList missed={missed} />}
 
       <p className="px-1 text-[11.5px] leading-relaxed text-fg-dim">
-        &quot;Verified on Onward&quot; means the person completed GoodID
-        verification after joining Onward. These are the referrals that count.
-        &quot;Already verified&quot; means their wallet was verified before they
-        joined, for example through GoodWallet. &quot;Joined before
+        &quot;Qualified&quot; means the person is verified and has finished at
+        least one lesson or played one game. These are the referrals that count,
+        the same rule Onward uses for referral points. &quot;Verified on
+        Onward&quot; means they completed GoodID verification after joining
+        Onward. &quot;Already verified&quot; means their wallet was verified
+        before they joined, for example through GoodWallet. Use the &quot;Needs
+        a lesson or game&quot; filter to see who to nudge. &quot;Joined before
         partnership&quot; marks accounts created before you became a partner.
         {votesEnabled && (
           <>
@@ -509,7 +536,7 @@ function Tile({
   accent = false,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   note?: string;
   accent?: boolean;
 }) {
@@ -521,7 +548,7 @@ function Tile({
     >
       <p className="text-[12px] font-semibold text-fg-soft">{label}</p>
       <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums text-indigo">
-        {value.toLocaleString("en-US")}
+        {typeof value === "number" ? value.toLocaleString("en-US") : value}
       </p>
       {note && <p className="mt-2 text-[11.5px] text-fg-soft">{note}</p>}
     </div>
@@ -535,6 +562,22 @@ function StatusPill({ status }: { status: PartnerReferralStatus }) {
       className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${s.className}`}
     >
       {s.label}
+    </span>
+  );
+}
+
+function QualifiedPill({ r }: { r: PartnerReferral }) {
+  if (r.qualified === true) {
+    return (
+      <span className="mt-1.5 flex w-fit whitespace-nowrap rounded-full bg-forest px-2.5 py-1 text-[11px] font-bold text-paper">
+        Qualified
+      </span>
+    );
+  }
+  if (!needsActivity(r)) return null;
+  return (
+    <span className="mt-1.5 flex w-fit whitespace-nowrap rounded-full bg-mustard-tint px-2.5 py-1 text-[11px] font-bold text-indigo">
+      No lesson or game yet
     </span>
   );
 }
@@ -594,6 +637,7 @@ function Row({
       <td className="whitespace-nowrap py-2.5 pr-4">{fmtDate(r.joinedAt)}</td>
       <td className="py-2.5 pr-4">
         <StatusPill status={r.status} />
+        <QualifiedPill r={r} />
       </td>
       {showVote && (
         <td className="py-2.5 pr-4">

@@ -9,11 +9,13 @@ import {
   ExternalLink,
   Loader2,
   Trophy,
+  Wallet,
 } from "lucide-react";
+import { useCollectBadge } from "@/hooks/useCollectBadge";
 
 export function CompletionScreen({
   moduleTitle,
-  moduleSlug: _moduleSlug,
+  moduleSlug,
   rewardAmount,
   correctCount,
   totalQuestions,
@@ -23,6 +25,7 @@ export function CompletionScreen({
   badgeTokenId,
   alreadyMinted,
   onchainError,
+  collectable = false,
   onNext,
   onExit,
   trackTitle,
@@ -39,12 +42,26 @@ export function CompletionScreen({
   badgeTokenId?: string | null;
   alreadyMinted?: boolean;
   onchainError?: string | null;
+  /** Verified learner: mint the badge from their own wallet. */
+  collectable?: boolean | null;
   onNext: () => void;
   onExit?: () => void;
   trackTitle?: string;
 }) {
   const [displayedReward, setDisplayedReward] = useState(0);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const { collect, collecting } = useCollectBadge();
+  const [collected, setCollected] = useState<{ txHash: string | null } | null>(
+    null,
+  );
+  const [collectError, setCollectError] = useState<string | null>(null);
+
+  const onCollect = async () => {
+    setCollectError(null);
+    const result = await collect(moduleSlug);
+    if (result.ok) setCollected({ txHash: result.txHash });
+    else setCollectError(result.error);
+  };
 
   useEffect(() => {
     const duration = 1200;
@@ -142,7 +159,53 @@ export function CompletionScreen({
         )}
 
         <div className="text-[12px]">
-          {onchainError ? (
+          {collectable && !collected ? (
+            <div className="flex flex-col items-center gap-2 rounded-[18px] bg-paper/10 p-3.5 text-center">
+              <button
+                type="button"
+                onClick={onCollect}
+                disabled={collecting !== null}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-mustard px-5 text-[14px] font-bold text-indigo transition hover:bg-mustard/90 active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mustard focus-visible:ring-offset-2 focus-visible:ring-offset-indigo disabled:opacity-70"
+              >
+                {collecting ? (
+                  <Loader2
+                    size={15}
+                    strokeWidth={2.5}
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Wallet size={15} strokeWidth={2.5} />
+                )}
+                {collecting ? "Collecting your badge…" : "Collect your badge"}
+              </button>
+              <span className="text-paper/70">
+                Mint it to your wallet. We cover the network fee. You can also
+                collect it later from your profile.
+              </span>
+              {collectError && (
+                <span className="font-semibold text-terracotta-tint">
+                  {collectError}
+                </span>
+              )}
+            </div>
+          ) : collected ? (
+            <div className="flex items-center justify-center gap-2">
+              <Check size={13} strokeWidth={3} className="text-mint" />
+              {collected.txHash ? (
+                <a
+                  href={`https://celoscan.io/tx/${collected.txHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-mint hover:opacity-80"
+                >
+                  Badge collected. View on Celoscan{" "}
+                  <ExternalLink size={11} strokeWidth={2.5} />
+                </a>
+              ) : (
+                <span className="font-semibold text-mint">Badge collected</span>
+              )}
+            </div>
+          ) : onchainError ? (
             <div className="flex items-center justify-center gap-2 rounded-xl bg-terracotta-tint px-3 py-2 text-terracotta">
               <AlertCircle size={13} strokeWidth={2.5} />
               <span className="font-semibold">
@@ -152,7 +215,11 @@ export function CompletionScreen({
           ) : txPending ? (
             <div className="flex items-center justify-center gap-2 text-paper/75">
               <Loader2 size={13} strokeWidth={2.5} className="animate-spin" />
-              <span className="font-semibold">Minting your badge on Celo…</span>
+              <span className="font-semibold">
+                {collectable === null
+                  ? "Saving your progress…"
+                  : "Minting your badge on Celo…"}
+              </span>
             </div>
           ) : (
             <div className="flex items-center justify-center">

@@ -9,6 +9,7 @@ import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { LEARN_BADGE_SLUGS } from "@/lib/badges/badge-slugs";
 import { BadgeDetail } from "./BadgeDetail";
+import { UncollectedBadges } from "./UncollectedBadges";
 import type { OnchainBadge, BadgesResponse } from "./badge-type";
 import { resolveCategory, resolveImage } from "./badge-type";
 
@@ -21,6 +22,8 @@ export function OnchainBadgeCollection() {
   const [data, setData] = useState<BadgesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<OnchainBadge | null>(null);
+
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,7 +42,7 @@ export function OnchainBadgeCollection() {
     return () => {
       cancelled = true;
     };
-  }, [authFetch]);
+  }, [authFetch, reloadKey]);
 
   if (loading) {
     return (
@@ -64,6 +67,7 @@ export function OnchainBadgeCollection() {
 
   return (
     <div>
+      <UncollectedBadges onCollected={() => setReloadKey((k) => k + 1)} />
       <Tabs defaultValue="active">
         <div className="flex items-center justify-between mb-4">
           <span className="text-[13px] font-semibold text-indigo">
