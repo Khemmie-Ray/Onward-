@@ -57,7 +57,7 @@ export async function settleClaim(args: {
   } catch (err) {
     throw new SentButUnconfirmedError(txHash, err);
   }
-  // Mined but reverted: nothing was paid, safe to refund.
+  
   if (receipt.status !== "success")
     throw new Error(`settle reverted: ${txHash}`);
 
@@ -111,8 +111,6 @@ export async function getTotalUbiClaimedG(): Promise<number> {
   }
 }
 
-// ── Vouchers: the signer signs off-chain, the user's wallet sends the tx ──
-
 const voucherDomain = () => ({
   name: "OnwardClaims",
   version: "1",
@@ -162,6 +160,30 @@ export async function signWelcomeVoucher(args: {
     },
     primaryType: "Welcome",
     message: { user: args.userWallet, deadline: BigInt(args.deadline) },
+  });
+}
+
+export async function signStreakVoucher(args: {
+  userWallet: Address;
+  day: number;
+  deadline: number;
+}): Promise<Hex> {
+  return walletClient.signTypedData({
+    account: walletClient.account,
+    domain: voucherDomain(),
+    types: {
+      StreakClaim: [
+        { name: "user", type: "address" },
+        { name: "day", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "StreakClaim",
+    message: {
+      user: args.userWallet,
+      day: BigInt(args.day),
+      deadline: BigInt(args.deadline),
+    },
   });
 }
 

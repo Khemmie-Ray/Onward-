@@ -196,3 +196,44 @@ export async function getPendingBalance(userWallet: Address): Promise<bigint> {
     args: [userWallet],
   })) as bigint;
 }
+
+export async function signBadgeVoucher(args: {
+  userWallet: Address;
+  slug: string;
+  deadline: number;
+}): Promise<`0x${string}`> {
+  return walletClient.signTypedData({
+    account: walletClient.account,
+    domain: {
+      name: "OnwardBadges",
+      version: "1",
+      chainId: celo.id,
+      verifyingContract: CONTRACT_ADDRESSES.onwardBadges,
+    },
+    types: {
+      Mint: [
+        { name: "user", type: "address" },
+        { name: "slug", type: "string" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "Mint",
+    message: {
+      user: args.userWallet,
+      slug: args.slug,
+      deadline: BigInt(args.deadline),
+    },
+  });
+}
+
+export async function earnedBadge(
+  userWallet: Address,
+  slug: string,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: CONTRACT_ADDRESSES.onwardBadges,
+    abi: onwardBadgesAbi,
+    functionName: "earnedTokenId",
+    args: [userWallet, slugHash(slug)],
+  })) as bigint;
+}
