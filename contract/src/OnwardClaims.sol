@@ -123,6 +123,8 @@ contract OnwardClaims is
         );
     bytes32 public constant WELCOME_TYPEHASH =
         keccak256("Welcome(address user,uint256 deadline)");
+    bytes32 public constant STREAK_TYPEHASH =
+        keccak256("StreakClaim(address user,uint256 day,uint256 deadline)");
 
     event Claimed(
         address indexed user,
@@ -552,6 +554,27 @@ contract OnwardClaims is
         address user,
         uint256 day
     ) external onlySigner whenNotPaused nonReentrant returns (uint256 amount) {
+        amount = _streakClaim(user, day);
+    }
+
+    /// @notice streakClaim(), sent by the user with a voucher signed by the signer.
+    function streakClaimWithVoucher(
+        uint256 day,
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused nonReentrant returns (uint256 amount) {
+        if (block.timestamp > deadline) revert VoucherExpired();
+        _checkVoucher(
+            keccak256(abi.encode(STREAK_TYPEHASH, msg.sender, day, deadline)),
+            signature
+        );
+        amount = _streakClaim(msg.sender, day);
+    }
+
+    function _streakClaim(
+        address user,
+        uint256 day
+    ) internal returns (uint256 amount) {
         if (user == address(0)) revert ZeroAddress();
         if (!isVerified(user)) revert NotVerified();
 

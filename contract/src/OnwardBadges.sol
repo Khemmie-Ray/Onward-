@@ -21,6 +21,10 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {
     SafeERC20
 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {
+    MessageHashUtils
+} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 contract OnwardBadges is
     Initializable,
@@ -54,6 +58,15 @@ contract OnwardBadges is
     bool public upgradeRenounced;
 
     uint256[40] private __gap;
+
+    bytes32 private constant EIP712_DOMAIN_TYPEHASH =
+        keccak256(
+            "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+        );
+    bytes32 private constant NAME_HASH = keccak256("OnwardBadges");
+    bytes32 private constant VERSION_HASH = keccak256("1");
+    bytes32 public constant MINT_TYPEHASH =
+        keccak256("Mint(address user,string slug,uint256 deadline)");
 
     // ============================================================
     // Events
@@ -107,6 +120,8 @@ contract OnwardBadges is
     error NoPendingClaim();
     error SoulboundCannotTransfer();
     error UpgradeAlreadyRenounced();
+    error VoucherExpired();
+    error InvalidVoucher();
 
     // ============================================================
     // Modifiers
@@ -260,6 +275,43 @@ contract OnwardBadges is
     function availableReserve() external view returns (uint256) {
         uint256 bal = gDollar.balanceOf(address(this));
         return bal > totalPending ? bal - totalPending : 0;
+    }
+
+    /// @notice mint(), sent by the user with a voucher signed by the signer.
+    function mintWithVoucher(
+        string calldata slug,
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused nonReentrant returns (uint256 tokenId) {
+        if (block.timestamp > deadline) revert VoucherExpired();
+        bytes32 structHash = keccak256(
+            abi.encode(MINT_TYPEHASH, msg.sender, keccak256(bytes(slug)), deadline)
+        );
+        bytes32 digest = MessageHashUtils.toTypedDataHash(
+            domainSeparator(),
+            structHash
+        );
+        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
+            digest,
+            signature
+        );
+        if (err != ECDSA.RecoverError.NoError || recovered != signer) {
+            revert InvalidVoucher();
+        }
+        return _mintBadge(msg.sender, slug);
+    }
+
+    function domainSeparator() public view returns (bytes32) {
+        return
+            keccak256(
+                abi.encode(
+                    EIP712_DOMAIN_TYPEHASH,
+                    NAME_HASH,
+                    VERSION_HASH,
+                    block.chainid,
+                    address(this)
+                )
+            );
     }
 
     function slugHashOf(string calldata slug) external pure returns (bytes32) {
