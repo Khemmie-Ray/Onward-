@@ -16,6 +16,7 @@ import {
 } from "@/lib/server/streak-claims";
 import { getReserveBalance, signStreakVoucher } from "@/lib/onchain/claims";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
+import { isRevertedSendFrom } from "@/lib/onchain/reverted";
 import type { DbStreakRewardClaim } from "@/lib/supabase/types";
 
 const MILESTONES = new Set([7, 14, 30, 60]);
@@ -27,9 +28,12 @@ export async function POST(request: Request) {
   if ("error" in auth) return auth.error;
   const { user } = auth;
 
-  // self: return a voucher so the learner's wallet claims it.
-  // fallback: the signer pays (after the learner's wallet couldn't).
-  let body: { day?: number; self?: boolean; fallback?: boolean };
+  let body: {
+    day?: number;
+    self?: boolean;
+    fallback?: boolean;
+    tx_hash?: string;
+  };
   try {
     body = await request.json();
   } catch {
@@ -41,6 +45,26 @@ export async function POST(request: Request) {
   }
 
   const wallet = getAddress(bare(user.wallet_address as string)) as Address;
+
+  if (
+    body.fallback &&
+    !(await isRevertedSendFrom(
+      wallet,
+      CONTRACT_ADDRESSES.onwardClaims,
+      body.tx_hash,
+    ))
+  ) {
+    return NextResponse.json(
+      { error: "Claim this reward from your wallet. Tap Claim to try again." },
+      { status: 409 },
+    );
+  }
+  if (!body.self && !body.fallback) {
+    return NextResponse.json(
+      { error: "Refresh the page, then claim from your wallet." },
+      { status: 400 },
+    );
+  }
 
   const currentStreak = await computeLiveStreak(user.id as string);
   if (currentStreak < day) {

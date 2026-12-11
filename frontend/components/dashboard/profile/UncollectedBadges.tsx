@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useConnection } from "wagmi";
 import { Award, Loader2, Wallet } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useCollectBadge } from "@/hooks/useCollectBadge";
@@ -14,18 +15,21 @@ export function UncollectedBadges({
   onCollected?: () => void;
 }) {
   const authFetch = useAuthFetch();
+  const { address } = useConnection();
   const queryClient = useQueryClient();
   const { collect, collecting } = useCollectBadge();
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const { data } = useQuery({
-    queryKey: ["badges", "uncollected"],
+    queryKey: ["badges", "uncollected", address ?? "anon"],
     queryFn: async (): Promise<Uncollected[]> => {
       const res = await authFetch("/api/badges/uncollected");
       if (!res.ok) return [];
       return ((await res.json()) as { badges: Uncollected[] }).badges;
     },
+    enabled: Boolean(address),
     staleTime: 60_000,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
   });
 

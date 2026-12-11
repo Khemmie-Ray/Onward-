@@ -1,4 +1,3 @@
-// frontend/lib/server/user-claims.ts
 import type { Address, Hex } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { awardPoints } from "@/lib/server/point";
@@ -95,9 +94,7 @@ async function markConfirmed(
     .eq("id", row.user_id);
 }
 
-// A signer-sent claim can sit in the mempool; give it time before refunding.
 const SIGNER_WAIT_MS = 30 * 60 * 1000;
-// No tx hash recorded (the request died mid-way): wait longer to be safe.
 const NO_HASH_WAIT_MS = 2 * 60 * 60 * 1000;
 
 async function txState(hash: Hex): Promise<"mined" | "pending" | "unknown"> {
@@ -133,11 +130,10 @@ export async function sweepExpiredVouchers(userId?: string) {
   for (const row of (rows ?? []) as DbPointClaim[]) {
     try {
       const age = now - Date.parse(row.created_at);
-      // A user voucher still inside its window can still be used.
       if (row.mode === "user" && row.voucher_deadline) {
         if (Date.parse(row.voucher_deadline) > now - EXPIRY_GRACE_MS) continue;
       }
-      // mode "signer": the backend sent (or may have sent) a settle() for it.
+    
       const signerSent = row.mode === "signer";
       if (
         signerSent &&
@@ -178,7 +174,10 @@ export type IssuedVoucher = {
   claim_id: Hex;
   deadline: number;
   signature: Hex;
+  resumed?: boolean;
 };
+
+const RESUME_MIN_LEFT_MS = 90 * 1000;
 
 export async function issueClaimVoucher(
   userId: string,
@@ -197,16 +196,65 @@ export async function issueClaimVoucher(
 
   const { data: open } = await supabaseAdmin
     .from("point_claims")
-    .select("id")
+    .select("*")
     .eq("user_id", userId)
     .eq("mode", "user")
     .in("status", ["pending", "submitted"])
+    .order("created_at", { ascending: false })
     .limit(1);
-  if (open?.length) {
+  const openRow = (open?.[0] as DbPointClaim | undefined) ?? null;
+  if (openRow) {
+    const left = openRow.voucher_deadline
+      ? Date.parse(openRow.voucher_deadline) - Date.now()
+      : 0;
+    if (
+      openRow.status === "pending" &&
+      !openRow.tx_hash &&
+      openRow.claim_id &&
+      left > RESUME_MIN_LEFT_MS
+    ) {
+      const deadline = Math.floor(
+        Date.parse(openRow.voucher_deadline as string) / 1000,
+      );
+      try {
+        if (await isClaimSettled(openRow.claim_id as Hex)) {
+          await markConfirmed(openRow, openRow.tx_hash);
+          return {
+            ok: false,
+            status: 409,
+            error: "Your last claim already went through. Check your wallet.",
+          };
+        }
+        const signature = await signClaimVoucher({
+          userWallet: wallet,
+          points: openRow.points_claimed,
+          claimId: openRow.claim_id as Hex,
+          deadline,
+        });
+        return {
+          ok: true,
+          voucher: {
+            claim_row_id: openRow.id,
+            contract: CONTRACT_ADDRESSES.onwardClaims,
+            points: openRow.points_claimed,
+            claim_id: openRow.claim_id as Hex,
+            deadline,
+            signature,
+            resumed: true,
+          },
+        };
+      } catch (err) {
+        console.error("[user-claims] re-signing failed", err);
+        return { ok: false, status: 502, error: "Network busy, try again." };
+      }
+    }
     return {
       ok: false,
       status: 409,
-      error: "You have a claim in progress. Give it a minute, then try again.",
+      error:
+        openRow.status === "submitted"
+          ? "Your last claim is still confirming. Give it a minute."
+          : "Your last claim is closing. Try again in 2 minutes. Your points are safe.",
     };
   }
 
@@ -223,7 +271,6 @@ export async function issueClaimVoucher(
     };
   }
 
-  // Check limits and the reserve before taking any points.
   try {
     const claimable = await getClaimableNow(wallet);
     if (claimable < BigInt(points) * 10n ** 18n) {
@@ -389,7 +436,6 @@ export async function fallbackToSigner(
       error: "This claim was already closed. Your points were returned.",
     };
 
-  // Mark the attempt first, so the cleanup job knows a signer tx may exist.
   await supabaseAdmin
     .from("point_claims")
     .update({ fallback_reason: reason.slice(0, 300) })
@@ -417,7 +463,6 @@ export async function fallbackToSigner(
       };
     }
     const message = err instanceof Error ? err.message : String(err);
-    // The user's own transaction may have landed after all.
     if (
       message.includes("AlreadySettled") ||
       (await isClaimSettled(row.claim_id as Hex).catch(() => false))
@@ -431,7 +476,6 @@ export async function fallbackToSigner(
       .update({ error_message: `fallback failed: ${message}`.slice(0, 300) })
       .eq("id", row.id);
 
-   
     if (row.voucher_deadline && Date.parse(row.voucher_deadline) > Date.now()) {
       return {
         ok: false,

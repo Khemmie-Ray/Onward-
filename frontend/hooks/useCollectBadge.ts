@@ -5,7 +5,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import {
   BADGES_TARGET,
+  NoGasError,
   confirmUntilDone,
+  isUserRejection,
   useOnwardClaimsTx,
 } from "@/hooks/useOnwardClaimsTx";
 
@@ -35,8 +37,11 @@ export function useCollectBadge() {
   );
 
   const fallback = useCallback(
-    async (slug: string): Promise<CollectResult> => {
-      const { res, data } = await post("/api/badges/fallback", { slug });
+    async (slug: string, txHash: string | null): Promise<CollectResult> => {
+      const { res, data } = await post("/api/badges/fallback", {
+        slug,
+        tx_hash: txHash,
+      });
       return res.ok
         ? { ok: true, txHash: (data.tx_hash as string | null) ?? null }
         : {
@@ -73,8 +78,27 @@ export function useCollectBadge() {
             "badge",
             BADGES_TARGET,
           );
-        } catch {
-          return await fallback(slug);
+        } catch (err) {
+          if (isUserRejection(err)) {
+            return {
+              ok: false,
+              error: "You cancelled. Tap Collect when you're ready.",
+            };
+          }
+          if (err instanceof NoGasError) {
+            const fb = await fallback(slug, null);
+            return fb.ok
+              ? fb
+              : {
+                  ok: false,
+                  error:
+                    "We couldn't cover the network fee right now. Try again later.",
+                };
+          }
+          return {
+            ok: false,
+            error: "Your wallet couldn't send it. Tap Collect to try again.",
+          };
         }
 
         const mined = await tx.wait(hash);
@@ -90,7 +114,7 @@ export function useCollectBadge() {
           return { ok: true, txHash: hash };
         return mined
           ? { ok: false, error: "Try again in a moment." }
-          : await fallback(slug);
+          : await fallback(slug, hash);
       } catch {
         return { ok: false, error: "Something went wrong. Try again." };
       } finally {

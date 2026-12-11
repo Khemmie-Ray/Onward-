@@ -22,11 +22,30 @@ export const BADGES_TARGET = {
   abi: onwardBadgesAbi,
 } as const;
 
-/** The wallet couldn't get CELO for the network fee. */
 export class NoGasError extends Error {
   constructor() {
     super("We couldn't add the small network fee right now.");
   }
+}
+
+export function isUserRejection(err: unknown): boolean {
+  let e: unknown = err;
+  for (let i = 0; e && i < 6; i++) {
+    const x = e as {
+      code?: unknown;
+      name?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (x.code === 4001 || x.name === "UserRejectedRequestError") return true;
+    if (
+      typeof x.message === "string" &&
+      /user (rejected|denied|cancell?ed)|rejected the request/i.test(x.message)
+    )
+      return true;
+    e = x.cause;
+  }
+  return false;
 }
 
 export function useOnwardClaimsTx() {
@@ -94,7 +113,6 @@ export function useOnwardClaimsTx() {
         args,
       } as const;
 
-      // Reverts here (limits, expired voucher...) mean nothing was sent.
       await client.simulateContract(call);
       const gas = await client.estimateContractGas(call);
       const price = await client.getGasPrice();
@@ -109,7 +127,6 @@ export function useOnwardClaimsTx() {
     [client, address, switchChain, ensureGas],
   );
 
-  /** Waits for the receipt; false if it reverted or took too long. */
   const wait = useCallback(
     async (hash: Hash) => {
       if (!client) return false;
@@ -129,7 +146,6 @@ export function useOnwardClaimsTx() {
   return { send, wait, ready: Boolean(client && address) };
 }
 
-/** POSTs until the server stops answering 202 (pending), up to ~30 seconds. */
 export async function confirmUntilDone(
   authFetch: (input: string, init?: RequestInit) => Promise<Response>,
   url: string,

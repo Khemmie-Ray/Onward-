@@ -6,6 +6,7 @@ import { useAuthFetch } from "@/hooks/useAuthFetch";
 import {
   NoGasError,
   confirmUntilDone,
+  isUserRejection,
   useOnwardClaimsTx,
 } from "@/hooks/useOnwardClaimsTx";
 
@@ -16,6 +17,7 @@ type ClaimStatus = {
   points_balance: number;
   claimable_g: number;
   reserve_low?: boolean;
+  open_claim?: { points: number; expires_at: string } | null;
 };
 
 type Voucher = {
@@ -24,6 +26,7 @@ type Voucher = {
   claim_id: `0x${string}`;
   deadline: number;
   signature: `0x${string}`;
+  resumed?: boolean;
 };
 
 export function useClaim() {
@@ -65,10 +68,10 @@ export function useClaim() {
   );
 
   const fallback = useCallback(
-    async (rowId: string, reason: string) => {
+    async (rowId: string, txHash: string) => {
       const res = await authFetch("/api/claims/fallback", {
         method: "POST",
-        body: JSON.stringify({ claim_row_id: rowId, reason }),
+        body: JSON.stringify({ claim_row_id: rowId, tx_hash: txHash }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -106,6 +109,7 @@ export function useClaim() {
             description: undefined,
           },
         );
+        void refresh();
         return false;
       };
 
@@ -118,6 +122,15 @@ export function useClaim() {
           error?: string;
         };
         if (!vRes.ok) return failed(voucher.error);
+        if (voucher.resumed) {
+          toast.loading(
+            `Finishing your earlier claim of ${voucher.points} points...`,
+            {
+              id: toastId,
+              description: "Confirm in your wallet.",
+            },
+          );
+        }
 
         let hash: `0x${string}`;
         try {
@@ -132,20 +145,19 @@ export function useClaim() {
             "claim",
           );
         } catch (err) {
-          const reason =
-            err instanceof NoGasError
-              ? "no gas"
-              : err instanceof Error
-                ? err.message
-                : "wallet error";
-          toast.loading("Finishing your claim...", {
-            id: toastId,
-            description: undefined,
-          });
-          const fb = await fallback(voucher.claim_row_id, reason.slice(0, 200));
-          return "error" in fb
-            ? failed(fb.error)
-            : done(fb.tx_hash, fb.g_amount ?? tier);
+          if (isUserRejection(err)) {
+            return failed(
+              "You cancelled the claim. It's saved: tap Finish claim to send it from your wallet.",
+            );
+          }
+          if (err instanceof NoGasError) {
+            return failed(
+              "We couldn't cover the network fee right now. Your points are safe. Try again later.",
+            );
+          }
+          return failed(
+            "Your wallet couldn't send the claim. Tap Claim to try again. Your points are safe.",
+          );
         }
 
         setLastTx(hash);
@@ -170,10 +182,7 @@ export function useClaim() {
           return true;
         }
         if (!mined) {
-          const fb = await fallback(
-            voucher.claim_row_id,
-            "user transaction reverted",
-          );
+          const fb = await fallback(voucher.claim_row_id, hash);
           return "error" in fb
             ? failed(fb.error)
             : done(fb.tx_hash, fb.g_amount ?? tier);

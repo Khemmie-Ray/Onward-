@@ -49,6 +49,12 @@ export async function POST(request: Request) {
       );
     }
   } catch {
+    await supabaseAdmin
+      .from("streak_reward_claims")
+      .update({ tx_hash: body.tx_hash })
+      .eq("user_id", user.id)
+      .eq("milestone_day", day)
+      .eq("status", "pending");
     return NextResponse.json({ ok: true, state: "pending" }, { status: 202 });
   }
   return NextResponse.json(

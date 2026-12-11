@@ -1,4 +1,3 @@
-// frontend/app/(authed)/(main)/profile/page.tsx
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +9,7 @@ import { useMilestones } from "@/hooks/useMilestones";
 import ProfileHeader from "@/components/dashboard/profile/ProfileHeader";
 import { ProfileStat } from "@/components/dashboard/profile/ProfileStat";
 import { MilestonesInProgress } from "@/components/dashboard/milestones/MilestonesInProgress";
+import { UncollectedBadges } from "@/components/dashboard/profile/UncollectedBadges";
 
 type PointsData = {
   balance: number;
@@ -138,6 +138,8 @@ const Profile = () => {
           tone="forest"
         />
       </section>
+
+      <UncollectedBadges />
 
       <MilestonesInProgress />
     </>

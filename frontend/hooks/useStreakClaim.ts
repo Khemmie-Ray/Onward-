@@ -2,7 +2,12 @@
 
 import { useCallback } from "react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
-import { confirmUntilDone, useOnwardClaimsTx } from "@/hooks/useOnwardClaimsTx";
+import {
+  NoGasError,
+  confirmUntilDone,
+  isUserRejection,
+  useOnwardClaimsTx,
+} from "@/hooks/useOnwardClaimsTx";
 
 export function useStreakClaim() {
   const authFetch = useAuthFetch();
@@ -24,8 +29,12 @@ export function useStreakClaim() {
   );
 
   const fallback = useCallback(
-    async (day: number) => {
-      const { res, data } = await post({ day, fallback: true });
+    async (day: number, txHash: string) => {
+      const { res, data } = await post({
+        day,
+        fallback: true,
+        tx_hash: txHash,
+      });
       if (!res.ok && res.status !== 202) {
         throw new Error(
           (data.error as string) ??
@@ -58,8 +67,14 @@ export function useStreakClaim() {
           [BigInt(day), BigInt(voucher.deadline), voucher.signature],
           "streak",
         );
-      } catch {
-        return fallback(day);
+      } catch (err) {
+        throw new Error(
+          isUserRejection(err)
+            ? "You cancelled. Tap Claim when you're ready to finish it from your wallet."
+            : err instanceof NoGasError
+              ? "We couldn't cover the network fee right now. Try again later."
+              : "Your wallet couldn't send it. Tap Claim to try again.",
+        );
       }
 
       const mined = await tx.wait(hash);
@@ -69,7 +84,7 @@ export function useStreakClaim() {
       });
       if (confirm.status === 200 || confirm.status === 202)
         return { ok: true, tx_hash: hash };
-      if (!mined) return fallback(day);
+      if (!mined) return fallback(day, hash);
       throw new Error(
         "We couldn't confirm the reward yet. Check back in a minute.",
       );
