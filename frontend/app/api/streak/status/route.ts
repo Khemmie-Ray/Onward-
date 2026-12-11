@@ -55,7 +55,8 @@ export async function GET(request: Request) {
     const claim = byDay.get(day);
     let state: "locked" | "claimable" | "claimed" | "pending";
     if (claim?.status === "paid") state = "claimed";
-    else if (claim?.status === "pending") state = "pending";
+   
+    else if (claim?.status === "pending" && claim.tx_hash) state = "pending";
     else if (currentStreak >= day) state = "claimable";
     else state = "locked";
 

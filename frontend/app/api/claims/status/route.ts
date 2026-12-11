@@ -36,9 +36,28 @@ export async function GET(request: Request) {
 
   const reserveG = await getReserveG();
 
+  // A claim they cancelled or never sent, still open to finish from their wallet.
+  const { data: open } = await supabaseAdmin
+    .from("point_claims")
+    .select("points_claimed, voucher_deadline")
+    .eq("user_id", user.id)
+    .eq("mode", "user")
+    .eq("status", "pending")
+    .is("tx_hash", null)
+    .gt("voucher_deadline", new Date(Date.now() + 90_000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const openClaim = open?.[0]
+    ? {
+        points: open[0].points_claimed,
+        expires_at: open[0].voucher_deadline,
+      }
+    : null;
+
   return NextResponse.json({
     points_balance: pointsBalance,
     reserve_low: reserveG !== null && reserveG < MIN_TIER_G,
-    claimable_g: claimableG, 
+    claimable_g: claimableG,
+    open_claim: openClaim,
   });
 }

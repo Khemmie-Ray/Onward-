@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import type { Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { fallbackToSigner } from "@/lib/server/user-claims";
+import { isRevertedSendFrom } from "@/lib/onchain/reverted";
+import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 export async function POST(request: Request) {
   const auth = await requireCompletedProfile(request);
@@ -10,7 +12,7 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as {
     claim_row_id?: string;
-    reason?: string;
+    tx_hash?: string;
   } | null;
   if (!user.wallet_address || !body?.claim_row_id) {
     return NextResponse.json(
@@ -19,11 +21,25 @@ export async function POST(request: Request) {
     );
   }
 
+  const wallet = user.wallet_address as Address;
+  if (
+    !(await isRevertedSendFrom(
+      wallet,
+      CONTRACT_ADDRESSES.onwardClaims,
+      body.tx_hash,
+    ))
+  ) {
+    return NextResponse.json(
+      { error: "Finish this claim from your wallet. Tap Claim to try again." },
+      { status: 409 },
+    );
+  }
+
   const result = await fallbackToSigner(
     user.id,
-    user.wallet_address as Address,
+    wallet,
     body.claim_row_id,
-    body.reason?.trim() || "user wallet could not send",
+    `user transaction reverted: ${body.tx_hash}`,
   );
   if (!result.ok) {
     return NextResponse.json(
