@@ -114,6 +114,37 @@ export function ClaimCard({ onClaimed }: { onClaimed?: () => void } = {}) {
               </p>
             </div>
           )}
+          {status?.open_claim && (
+            <div className="mt-5 rounded-xl bg-mustard/10 p-3">
+              <p className="text-[12px] font-bold leading-snug text-cream">
+                Your claim of {status.open_claim.points} points is waiting
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-cream/60">
+                Finish it from your wallet. If you don&apos;t, your points come
+                back automatically in about 15 minutes.
+              </p>
+              <button
+                onClick={() =>
+                  void claim(status.open_claim!.points as ClaimTier)
+                }
+                disabled={claiming}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-mustard py-2.5 text-[13px] font-bold text-indigo transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mustard active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {claiming ? (
+                  <Loader2
+                    size={14}
+                    strokeWidth={2.8}
+                    className="animate-spin"
+                  />
+                ) : (
+                  <>
+                    Finish claim
+                    <ArrowRight size={14} strokeWidth={2.8} />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
           <div className="mb-2 mt-5 text-[10px] font-bold uppercase tracking-[0.12em] text-cream/50">
             Pick an amount
           </div>
