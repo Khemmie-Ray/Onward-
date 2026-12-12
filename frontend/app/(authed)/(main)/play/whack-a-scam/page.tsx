@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useConnection } from "wagmi";
@@ -28,12 +28,20 @@ import type {
 
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import {
-  useWhackStake,
   useStakeAmount,
   useStakeAllowance,
   useGDollarBalance,
 } from "@/hooks/useWhackState";
 import { useCeloBalance } from "@/hooks/useCeloBalance";
+import {
+  GDOLLAR_TARGET,
+  NoGasError,
+  WHACK_TARGET,
+  isUserRejection,
+  txErrorMessage,
+  useOnwardClaimsTx,
+} from "@/hooks/useOnwardClaimsTx";
+import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 import { useIdentityContext } from "@/contexts/IdentityContext";
 
 type Phase = "intro" | "playing" | "ended";
@@ -127,7 +135,6 @@ export default function PlayPage() {
   const [result, setResult] = useState<WhackResult | null>(null);
   const queryClient = useQueryClient();
   const [submitData, setSubmitData] = useState<SubmitResponse | null>(null);
-  // Set when scoring fails, so the end screen never sits on "Scoring…".
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [freeCapMessage, setFreeCapMessage] = useState<DailyCapMessage>(null);
@@ -280,11 +287,7 @@ export default function PlayPage() {
     address as Address | undefined,
     isPremiumTab,
   );
-  const { approve, stake, approveState, stakeState } = useWhackStake();
-
-  const [pendingHash, setPendingHash] = useState<`0x${string}` | null>(null);
-
-  const handledStakeTxRef = useRef<`0x${string}` | null>(null);
+  const tx = useOnwardClaimsTx();
 
   const needsApproval = allowance < stakeAmount;
 
@@ -339,15 +342,9 @@ export default function PlayPage() {
         round_id: string;
         round_id_hash: `0x${string}`;
       };
-      setPendingHash(initData.round_id_hash);
       rememberPendingUuid(initData.round_id);
-
-      if (needsApproval) {
-        setPremiumStep("approving");
-        approve(stakeAmount);
-      } else {
-        setPremiumStep("staking");
-        stake(initData.round_id_hash);
+      if (await approveAndStake(initData.round_id_hash)) {
+        await startPaidRound(initData.round_id);
       }
     } catch (e) {
       setPremiumError(
@@ -357,114 +354,94 @@ export default function PlayPage() {
     }
   };
 
-  useEffect(() => {
-    if (premiumStep !== "approving") return;
-
-    if (approveState.isSuccess && pendingHash) {
-      refetchAllowance();
-      setPremiumStep("staking");
-      stake(pendingHash);
-      return;
+  // Approve G$ if needed, then stake. Returns false (with the error shown)
+  // if the learner cancelled or a transaction didn't go through.
+  const approveAndStake = async (roundIdHash: `0x${string}`) => {
+    if (needsApproval) {
+      setPremiumStep("approving");
+      try {
+        const hash = await tx.send(
+          "approve",
+          [CONTRACT_ADDRESSES.whackStake, stakeAmount],
+          "stake",
+          GDOLLAR_TARGET,
+        );
+        if (!(await tx.wait(hash)))
+          throw new Error("the approval didn't go through");
+        void refetchAllowance();
+      } catch (err) {
+        setPremiumError(
+          isUserRejection(err)
+            ? "You cancelled the approval. Tap to try again when you're ready."
+            : `Approval failed: ${txErrorMessage(err) || "please try again"}. No stake was placed.`,
+        );
+        setPremiumStep("idle");
+        return false;
+      }
     }
 
-    if (approveState.error) {
-      const msg = approveState.errorMessage ?? "";
+    setPremiumStep("staking");
+    try {
+      const hash = await tx.send("stake", [roundIdHash], "stake", WHACK_TARGET);
+      if (!(await tx.wait(hash)))
+        throw new Error("the stake didn't go through");
+      return true;
+    } catch (err) {
+      const msg = txErrorMessage(err);
       setPremiumError(
-        /user rejected|denied|rejected the request/i.test(msg)
-          ? "You cancelled the approval. Tap to try again when you're ready."
-          : `Approval failed: ${msg || "please try again"}. No stake was placed.`,
-      );
-      setPremiumStep("idle");
-      approveState.reset();
-    }
-  }, [
-    approveState.isSuccess,
-    approveState.error,
-    approveState.errorMessage,
-    premiumStep,
-    pendingHash,
-    stake,
-    refetchAllowance,
-  ]);
-
-  useEffect(() => {
-    if (premiumStep !== "staking") return;
-
-    if (stakeState.error) {
-      const msg = stakeState.errorMessage ?? "";
-      setPremiumError(
-        /user rejected|denied|rejected the request/i.test(msg)
+        isUserRejection(err)
           ? "You cancelled the stake. Tap to try again when you're ready."
-          : /insufficient|gas|funds|exceeds balance/i.test(msg)
+          : err instanceof NoGasError ||
+              /insufficient|gas|funds|exceeds balance/i.test(msg)
             ? "The stake couldn't go through. This is usually not enough CELO for the network fee. Top up a little CELO and try again."
             : `Stake failed: ${msg || "please try again"}.`,
       );
       setPremiumStep("idle");
-      stakeState.reset();
-      return;
+      return false;
     }
+  };
 
-    if (!stakeState.isSuccess || !stakeState.txHash) return;
-    if (handledStakeTxRef.current === stakeState.txHash) return;
-    handledStakeTxRef.current = stakeState.txHash;
-
-    const pendingUuid = sessionStorage.getItem(PENDING_KEY);
-    if (!pendingUuid) {
-      setPremiumError("Lost track of pending round. Try again.");
-      setPremiumStep("idle");
-      return;
-    }
-
+  // The stake is on-chain; start the round (retries, the stake is safe).
+  const startPaidRound = async (pendingUuid: string) => {
     setPremiumStep("starting");
     refetchBalance();
 
-    (async () => {
-      let lastError = "";
-      for (let attempt = 0; attempt < 5; attempt++) {
-        try {
-          const res = await authFetch("/api/play/start", {
-            method: "POST",
-            body: JSON.stringify({ mode: "premium", round_id: pendingUuid }),
-          });
-          if (res.ok) {
-            const data: RoundPreview = await res.json();
-            setPremiumStep("idle");
-            clearPendingUuid(pendingUuid);
-            await beginPlay(data);
-            return;
-          }
-          const d = await res.json().catch(() => ({}));
-
-          if (res.status === 429) {
-            setPremiumCapMessage({
-              kind: "cap",
-              message: d?.error ?? "All premium rounds used today.",
-            });
-            setPremiumStep("idle");
-            return;
-          }
-          lastError = d?.error ?? `Status ${res.status}`;
-        } catch (e) {
-          lastError = e instanceof Error ? e.message : "Network error";
+    let lastError = "";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const res = await authFetch("/api/play/start", {
+          method: "POST",
+          body: JSON.stringify({ mode: "premium", round_id: pendingUuid }),
+        });
+        if (res.ok) {
+          const data: RoundPreview = await res.json();
+          setPremiumStep("idle");
+          clearPendingUuid(pendingUuid);
+          await beginPlay(data);
+          return;
         }
-        await new Promise((r) => setTimeout(r, 1500));
-      }
+        const d = await res.json().catch(() => ({}));
 
-      setPremiumError(
-        `${lastError} Your stake is safe. Reopen the premium tab to resume this round.`,
-      );
-      setPremiumStep("idle");
-    })();
-  }, [
-    stakeState.isSuccess,
-    stakeState.txHash,
-    stakeState.error,
-    stakeState.errorMessage,
-    premiumStep,
-    authFetch,
-    refetchBalance,
-    beginPlay,
-  ]);
+        if (res.status === 429) {
+          setPremiumCapMessage({
+            kind: "cap",
+            message: d?.error ?? "All premium rounds used today.",
+          });
+          setPremiumStep("idle");
+          return;
+        }
+        lastError = d?.error ?? `Status ${res.status}`;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : "Network error";
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+
+    setPremiumError(
+      `${lastError} Your stake is safe. Reopen the premium tab to resume this round.`,
+    );
+    setPremiumStep("idle");
+  };
 
   const handleIntroStart = () => {
     if (freeAvailable) {

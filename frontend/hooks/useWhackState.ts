@@ -4,37 +4,6 @@ import { useReadContract } from "wagmi";
 import { parseUnits, type Address } from "viem";
 import { whackStakeAbi, gDollarAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
-import { useContractWrite } from "./useContractWrite";
-
-export function useWhackStake() {
-  const approveWrite = useContractWrite();
-  const stakeWrite = useContractWrite();
-
-  const approve = (amount: bigint) => {
-    approveWrite.write({
-      address: CONTRACT_ADDRESSES.gDollar,
-      abi: gDollarAbi,
-      functionName: "approve",
-      args: [CONTRACT_ADDRESSES.whackStake, amount],
-    });
-  };
-
-  const stake = (roundIdHash: `0x${string}`) => {
-    stakeWrite.write({
-      address: CONTRACT_ADDRESSES.whackStake,
-      abi: whackStakeAbi,
-      functionName: "stake",
-      args: [roundIdHash],
-    });
-  };
-
-  return {
-    approve,
-    stake,
-    approveState: approveWrite,
-    stakeState: stakeWrite,
-  };
-}
 
 export function useStakeAmount(enabled = true) {
   const { data, isLoading } = useReadContract({
@@ -51,7 +20,7 @@ export function useStakeAmount(enabled = true) {
 
 export function useStakeAllowance(
   userAddress: Address | undefined,
-  enabled = true
+  enabled = true,
 ) {
   const shouldRun = enabled && Boolean(userAddress);
   const { data, isLoading, refetch } = useReadContract({
@@ -72,7 +41,7 @@ export function useStakeAllowance(
 
 export function useGDollarBalance(
   userAddress: Address | undefined,
-  enabled = true
+  enabled = true,
 ) {
   const shouldRun = enabled && Boolean(userAddress);
   const { data, isLoading, refetch } = useReadContract({

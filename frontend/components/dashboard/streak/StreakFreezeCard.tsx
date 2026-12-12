@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Snowflake, Loader2, Check } from "lucide-react";
 import { formatUnits } from "viem";
@@ -8,11 +8,17 @@ import { useConnection } from "wagmi";
 import { toast } from "sonner";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import {
-  useStreakProtection,
   useFreezePrice,
   useFreezesOwned,
   useClaimsAllowance,
 } from "@/hooks/useStreakProtection";
+import {
+  GDOLLAR_TARGET,
+  isUserRejection,
+  txErrorMessage,
+  useOnwardClaimsTx,
+} from "@/hooks/useOnwardClaimsTx";
+import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 export function StreakFreezeCard() {
   const authFetch = useAuthFetch();
@@ -20,10 +26,9 @@ export function StreakFreezeCard() {
   const address = caipAddress?.split(":").pop()?.toLowerCase() as
     | `0x${string}`
     | undefined;
-  const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<"idle" | "approving" | "buying">("idle");
-
-  const toastId = useRef<string | number | null>(null);
+  const busy = step !== "idle";
+  const tx = useOnwardClaimsTx();
 
   const { data: statusData } = useQuery<{ is_verified: boolean }>({
     queryKey: ["streak", "status", "verify"],
@@ -46,87 +51,54 @@ export function StreakFreezeCard() {
     address,
     !!address,
   );
-  const { approve, buyFreeze, approveState, freezeState } =
-    useStreakProtection();
-
   const owned = Number(freezesOwned);
   const alreadyOwns = owned > 0;
-  const priceDisabled = freezePrice === 0n; // freeze not enabled on-chain yet
+  const priceDisabled = freezePrice === 0n; 
 
-  useEffect(() => {
-    if (step !== "approving") return;
-    if (approveState.isPending) {
-      toastId.current = toast.loading("Approve the G$ spend in your wallet…", {
-        id: toastId.current ?? undefined,
-      });
-    } else if (approveState.isConfirming) {
-      toastId.current = toast.loading("Confirming approval…", {
-        id: toastId.current ?? undefined,
-      });
-    }
-  }, [step, approveState.isPending, approveState.isConfirming]);
+  // One flow from tap to done: approve G$ if needed, then buy the freeze.
+  const handleBuy = async () => {
+    if (alreadyOwns || busy) return;
+    const id = toast.loading("Getting your freeze ready…");
+    try {
+      const fresh = (await refetchAllowance()).data as bigint | undefined;
+      if ((fresh ?? allowance) < freezePrice) {
+        setStep("approving");
+        toast.loading("Approve the G$ spend in your wallet…", { id });
+        const approveHash = await tx.send(
+          "approve",
+          [CONTRACT_ADDRESSES.onwardClaims, freezePrice],
+          "freeze",
+          GDOLLAR_TARGET,
+        );
+        toast.loading("Confirming approval…", { id });
+        if (!(await tx.wait(approveHash)))
+          throw new Error("The approval didn't go through.");
+        void refetchAllowance();
+      }
 
-  useEffect(() => {
-    if (approveState.isSuccess && step === "approving") {
-      refetchAllowance();
       setStep("buying");
-      buyFreeze();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approveState.isSuccess, step]);
+      toast.loading("Confirm the freeze purchase…", { id });
+      const hash = await tx.send("buyFreeze", [], "freeze");
+      toast.loading("Buying your freeze…", { id });
+      if (!(await tx.wait(hash)))
+        throw new Error("The purchase didn't go through.");
 
-  useEffect(() => {
-    if (step !== "buying") return;
-    if (freezeState.isPending) {
-      toastId.current = toast.loading("Confirm the freeze purchase…", {
-        id: toastId.current ?? undefined,
-      });
-    } else if (freezeState.isConfirming) {
-      toastId.current = toast.loading("Buying your freeze…", {
-        id: toastId.current ?? undefined,
-      });
-    }
-  }, [step, freezeState.isPending, freezeState.isConfirming]);
-
-  useEffect(() => {
-    if (freezeState.isSuccess && step === "buying") {
-      refetchOwned();
+      void refetchOwned();
       authFetch("/api/streak/freeze-armed", { method: "POST" }).catch(() => {});
-      setStep("idle");
-      setBusy(false);
       toast.success("Streak freeze active", {
-        id: toastId.current ?? undefined,
+        id,
         description: "A missed day won't break your streak now.",
       });
-      toastId.current = null;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freezeState.isSuccess, step]);
-
-  useEffect(() => {
-    const err = approveState.error ?? freezeState.error;
-    if (!err || step === "idle") return;
-    const msg = approveState.errorMessage ?? freezeState.errorMessage ?? "";
-    const rejected = /reject|denied|user rejected/i.test(msg);
-    toast.error(rejected ? "Cancelled" : "Purchase failed", {
-      id: toastId.current ?? undefined,
-      description: rejected ? undefined : msg || "Please try again.",
-    });
-    toastId.current = null;
-    setStep("idle");
-    setBusy(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approveState.error, freezeState.error]);
-
-  const handleBuy = () => {
-    if (alreadyOwns) return;
-    setBusy(true);
-    if (allowance < freezePrice) {
-      setStep("approving");
-      approve(freezePrice);
-    } else {
-      setStep("buying");
-      buyFreeze();
+    } catch (err) {
+      const rejected = isUserRejection(err);
+      toast.error(rejected ? "Cancelled" : "Purchase failed", {
+        id,
+        description: rejected
+          ? undefined
+          : txErrorMessage(err) || "Please try again.",
+      });
+    } finally {
+      setStep("idle");
     }
   };
 
