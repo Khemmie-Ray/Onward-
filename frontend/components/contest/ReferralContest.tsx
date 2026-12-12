@@ -15,8 +15,8 @@ type Remaining = {
   seconds: number;
 } | null;
 
-function diff(target: Date): Remaining {
-  const ms = target.getTime() - Date.now();
+function diff(target: Date, now: number): Remaining {
+  const ms = target.getTime() - now;
   if (ms <= 0) return null;
   return {
     days: Math.floor(ms / 86_400_000),
@@ -39,17 +39,16 @@ export function ReferralContest({ contest }: { contest: ActiveContest }) {
   const streakDays = num(contest.settings, "streak_days_required", 2);
   const maxReward = rewardPer * maxRefs;
 
-  const [, tick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000);
+    const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
-  const now = Date.now();
   const started = now >= start.getTime();
   const ended = now > end.getTime();
   const target = started ? end : start;
-  const remaining = diff(target);
+  const remaining = diff(target, now);
 
   return (
     <div className="space-y-5">

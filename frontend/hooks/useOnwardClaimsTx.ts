@@ -10,22 +10,53 @@ import {
 import type { Abi, Address, Hash } from "viem";
 import { celo } from "viem/chains";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
-import { onwardBadgesAbi, onwardClaimsAbi } from "@/constants/abis";
+import {
+  gDollarAbi,
+  onwardBadgesAbi,
+  onwardClaimsAbi,
+  whackStakeAbi,
+} from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export type GasPurpose = "claim" | "welcome" | "badge" | "streak";
+export type GasPurpose =
+  | "claim"
+  | "welcome"
+  | "badge"
+  | "streak"
+  | "stake"
+  | "freeze"
+  | "restore";
 
 export const BADGES_TARGET = {
   address: CONTRACT_ADDRESSES.onwardBadges,
   abi: onwardBadgesAbi,
 } as const;
 
+export const GDOLLAR_TARGET = {
+  address: CONTRACT_ADDRESSES.gDollar,
+  abi: gDollarAbi,
+} as const;
+
+export const WHACK_TARGET = {
+  address: CONTRACT_ADDRESSES.whackStake,
+  abi: whackStakeAbi,
+} as const;
+
 export class NoGasError extends Error {
   constructor() {
     super("We couldn't add the small network fee right now.");
   }
+}
+
+/** A short, readable message from a wallet or contract error. */
+export function txErrorMessage(err: unknown): string {
+  if (err instanceof NoGasError) return err.message;
+  const e = err as { shortMessage?: unknown; message?: unknown } | null;
+  if (e && typeof e.shortMessage === "string") return e.shortMessage;
+  if (e && typeof e.message === "string") return e.message;
+  return "";
 }
 
 export function isUserRejection(err: unknown): boolean {

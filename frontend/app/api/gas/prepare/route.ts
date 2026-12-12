@@ -10,15 +10,48 @@ import {
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isVerifiedCached } from "@/lib/server/verification-cache";
 import {
+  FLOW_EPOCHS,
+  FLOW_EPOCHS_END,
+  epochsStartedSoFar,
+  flowVotesEnabled,
+  readFlowVoteHistory,
+  readFlowVoteStatuses,
+} from "@/lib/onchain/flow-votes";
+import {
   backupGasEnabled,
   decideBackup,
   topUpFromGasWallet,
   type TopupHistoryRow,
 } from "@/lib/onchain/gas-wallet";
 
-const SPONSORED: GasPurpose[] = ["claim", "welcome", "badge", "streak"];
+const SPONSORED: GasPurpose[] = ["claim", "welcome", "badge", "streak", "vote"];
 
-async function hasOpenAction(userId: string, purpose: GasPurpose) {
+async function hasOpenVote(wallet: Address) {
+  if (!flowVotesEnabled) return false;
+  const now = Date.now();
+  const epoch = epochsStartedSoFar(now);
+  if (epoch === 0 || now >= Date.parse(FLOW_EPOCHS_END)) return false;
+  const w = wallet.toLowerCase();
+  try {
+    const [statuses, history] = await Promise.all([
+      readFlowVoteStatuses([w]),
+      readFlowVoteHistory([w], FLOW_EPOCHS[epoch - 1]),
+    ]);
+    const status = statuses.get(w) ?? "unknown";
+    if (status === "not_voted" || status === "not_joined") return true;
+    if (status === "unknown") return false;
+    return history ? (history.get(w)?.times ?? 0) === 0 : false;
+  } catch {
+    return false;
+  }
+}
+
+async function hasOpenAction(
+  userId: string,
+  purpose: GasPurpose,
+  wallet: Address,
+) {
+  if (purpose === "vote") return hasOpenVote(wallet);
   const nowIso = new Date().toISOString();
   if (purpose === "claim") {
     const { data } = await supabaseAdmin
@@ -97,7 +130,7 @@ async function backupTopUp(
 
   if (!(await isVerifiedCached(userId, wallet, { recheckUnverified: true })))
     return refuse("not verified");
-  if (!(await hasOpenAction(userId, purpose)))
+  if (!(await hasOpenAction(userId, purpose, wallet)))
     return refuse(`no open ${purpose} to pay for`);
 
   const { data: history } = await supabaseAdmin

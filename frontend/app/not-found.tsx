@@ -1,16 +1,21 @@
+// frontend/app/not-found.tsx
 "use client";
 
 import { HOME_ROUTE } from "@/lib/nav/routes";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { ArrowRight, Compass } from "lucide-react";
 import { useConnection } from "wagmi";
 
+const noopSubscribe = () => () => {};
+
 export default function NotFound() {
   const { isConnected, isConnecting, isReconnecting } = useConnection();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
 
   const isHydrating = isConnecting || isReconnecting;
 

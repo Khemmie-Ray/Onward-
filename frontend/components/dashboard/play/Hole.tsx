@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import type { HoleState } from "./type";
 
 const SCAM_MOLES = [
@@ -29,10 +29,12 @@ export function Hole({
   const [floatNum, setFloatNum] = useState<1 | -1 | null>(null);
   const [whacked, setWhacked] = useState(false);
 
-  useEffect(() => {
+  const [lastId, setLastId] = useState(state?.id);
+  if (state?.id !== lastId) {
+    setLastId(state?.id);
     setWhacked(false);
     setFloatNum(null);
-  }, [state?.id]);
+  }
 
   const handleClick = () => {
     if (!state || whacked) return;

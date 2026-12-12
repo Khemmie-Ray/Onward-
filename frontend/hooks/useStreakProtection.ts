@@ -4,47 +4,6 @@ import { useReadContract } from "wagmi";
 import { type Address } from "viem";
 import { onwardClaimsAbi, gDollarAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
-import { useContractWrite } from "./useContractWrite";
-
-export function useStreakProtection() {
-  const approveWrite = useContractWrite();
-  const freezeWrite = useContractWrite();
-  const restoreWrite = useContractWrite();
-
-  const approve = (amount: bigint) => {
-    approveWrite.write({
-      address: CONTRACT_ADDRESSES.gDollar,
-      abi: gDollarAbi,
-      functionName: "approve",
-      args: [CONTRACT_ADDRESSES.onwardClaims, amount],
-    });
-  };
-
-  const buyFreeze = () => {
-    freezeWrite.write({
-      address: CONTRACT_ADDRESSES.onwardClaims,
-      abi: onwardClaimsAbi,
-      functionName: "buyFreeze",
-    });
-  };
-
-  const restoreStreak = () => {
-    restoreWrite.write({
-      address: CONTRACT_ADDRESSES.onwardClaims,
-      abi: onwardClaimsAbi,
-      functionName: "restoreStreak",
-    });
-  };
-
-  return {
-    approve,
-    buyFreeze,
-    restoreStreak,
-    approveState: approveWrite,
-    freezeState: freezeWrite,
-    restoreState: restoreWrite,
-  };
-}
 
 export function useFreezePrice(enabled = true) {
   const { data, isLoading } = useReadContract({

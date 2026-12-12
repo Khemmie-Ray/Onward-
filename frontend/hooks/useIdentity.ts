@@ -1,3 +1,4 @@
+// frontend/hooks/useIdentity.ts
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +23,9 @@ export function useIdentity() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isVerifyingRef = useRef(isVerifying);
+  // Kept on purpose: a React Query rewrite of this hook caused a sign-in
+  // loop for new wallets (Dec 2026). This flow is proven; leave it as is.
+  // eslint-disable-next-line react-hooks/refs
   isVerifyingRef.current = isVerifying;
 
   const isGeneratingRef = useRef(false);
@@ -61,9 +65,9 @@ export function useIdentity() {
   }, [address, publicClient, walletClient]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkVerification();
   }, [checkVerification]);
-
 
   const generateLink = useCallback(async () => {
     // Guard via ref, not state, so this callback is stable and isn't recreated
@@ -124,6 +128,7 @@ export function useIdentity() {
       publicClient &&
       walletClient
     ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       generateLink();
     }
   }, [
@@ -136,7 +141,6 @@ export function useIdentity() {
     generateLink,
   ]);
 
- 
   useEffect(() => {
     if (!isVerifying || status === "verified") return;
     const interval = setInterval(() => {

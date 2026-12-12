@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Flame, KeyRound } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { useMounted } from "@/hooks/useMounted";
 import { UBIClaimCard } from "@/components/dashboard/UBIClaimCard";
 import { StreakRestorePrompt } from "@/components/dashboard/streak/StreakRestorePrompt";
 import { StreakFreezeCard } from "@/components/dashboard/streak/StreakFreezeCard";
@@ -56,9 +57,7 @@ export function WalletRightPanel() {
 
 function WalletKeysCard() {
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useMounted();
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -113,7 +112,7 @@ function WalletKeysCard() {
               role="dialog"
               aria-modal="true"
               aria-label="Wallet and keys"
-              className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-[22px] bg-canvas shadow-[0_24px_70px_rgba(31,58,110,0.35)]"
+              className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-3xl bg-canvas shadow-[0_24px_70px_rgba(31,58,110,0.35)]"
             >
               <WalletDetails onBack={close} />
             </div>

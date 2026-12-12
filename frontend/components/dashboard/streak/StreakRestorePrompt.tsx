@@ -1,16 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flame, Loader2 } from "lucide-react";
 import { useConnection } from "wagmi";
 import { toast } from "sonner";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import {
-  useStreakProtection,
   useRestorePrice,
   useClaimsAllowance,
 } from "@/hooks/useStreakProtection";
+import {
+  GDOLLAR_TARGET,
+  isUserRejection,
+  txErrorMessage,
+  useOnwardClaimsTx,
+} from "@/hooks/useOnwardClaimsTx";
+import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 type Status =
   | { restorable: false }
@@ -36,9 +42,10 @@ export function StreakRestorePrompt({
     | `0x${string}`
     | undefined;
 
-  const [step, setStep] = useState<"idle" | "approving" | "restoring">("idle");
-  const [bridging, setBridging] = useState(false);
-  const toastId = useRef<string | number | null>(null);
+  const [step, setStep] = useState<
+    "idle" | "approving" | "restoring" | "finishing"
+  >("idle");
+  const tx = useOnwardClaimsTx();
 
   const { data, isLoading, refetch } = useQuery<Status>({
     queryKey: ["streak", "restore-status"],
@@ -56,124 +63,86 @@ export function StreakRestorePrompt({
     address,
     !!address,
   );
-  const { approve, restoreStreak, approveState, restoreState } =
-    useStreakProtection();
-
-  const busy = step !== "idle" || bridging;
-
-  useEffect(() => {
-    if (step !== "approving") return;
-    if (approveState.isPending) {
-      toastId.current = toast.loading("Approve the G$ spend in your wallet…", {
-        id: toastId.current ?? undefined,
-      });
-    } else if (approveState.isConfirming) {
-      toastId.current = toast.loading("Confirming approval…", {
-        id: toastId.current ?? undefined,
-      });
-    }
-  }, [step, approveState.isPending, approveState.isConfirming]);
-
-  useEffect(() => {
-    if (approveState.isSuccess && step === "approving") {
-      refetchAllowance();
-      setStep("restoring");
-      restoreStreak();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approveState.isSuccess, step]);
-
-  useEffect(() => {
-    if (step !== "restoring") return;
-    if (restoreState.isPending) {
-      toastId.current = toast.loading("Confirm the restore payment…", {
-        id: toastId.current ?? undefined,
-      });
-    } else if (restoreState.isConfirming) {
-      toastId.current = toast.loading("Restoring your streak…", {
-        id: toastId.current ?? undefined,
-      });
-    }
-  }, [step, restoreState.isPending, restoreState.isConfirming]);
-
-  useEffect(() => {
-    if (
-      !(restoreState.isSuccess && restoreState.txHash && step === "restoring")
-    )
-      return;
-    setStep("idle");
-    setBridging(true);
-
-    const paidDay = data && data.restorable ? data.missed_days[0] : undefined;
-    (async () => {
-      try {
-        const res = await authFetch("/api/streak/restore", {
-          method: "POST",
-          body: JSON.stringify({
-            txHash: restoreState.txHash,
-            day: paidDay,
-          }),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error ?? "Restore failed");
-
-        toast.success("Streak restored", {
-          id: toastId.current ?? undefined,
-          description: "Your streak is back. Keep it going.",
-        });
-        toastId.current = null;
-
-        await Promise.all([
-          refetch(),
-          qc.invalidateQueries({ queryKey: ["streak", "rewards"] }),
-          qc.invalidateQueries({ queryKey: ["streak", "status", "verify"] }),
-          qc.invalidateQueries({ queryKey: ["streak", "restore-status"] }),
-        ]);
-
-        if (onRestore && data?.restorable) {
-          await onRestore({ price: data.price, missedDays: data.missed_days });
-        }
-      } catch (e) {
-        toast.error("Restore couldn't be completed", {
-          id: toastId.current ?? undefined,
-          description: e instanceof Error ? e.message : "Please try again.",
-        });
-        toastId.current = null;
-      } finally {
-        setBridging(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restoreState.isSuccess, restoreState.txHash, step]);
-
-  useEffect(() => {
-    const err = approveState.error ?? restoreState.error;
-    if (!err || step === "idle") return;
-    const msg = approveState.errorMessage ?? restoreState.errorMessage ?? "";
-    const rejected = /reject|denied|user rejected/i.test(msg);
-    toast.error(rejected ? "Cancelled" : "Restore failed", {
-      id: toastId.current ?? undefined,
-      description: rejected ? undefined : msg || "Please try again.",
-    });
-    toastId.current = null;
-    setStep("idle");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approveState.error, restoreState.error]);
+  const busy = step !== "idle";
 
   if (isLoading || !data || !data.restorable) return null;
 
-  const handleRestore = () => {
+  // One flow from tap to done: approve G$ if needed, pay, then record it.
+  const handleRestore = async () => {
     if (!address) {
       toast.error("Connect your wallet first");
       return;
     }
+    if (busy) return;
+    const paidDay = data.missed_days[0];
+    const { price, missed_days } = data;
+    const id = toast.loading("Getting your restore ready…");
+    try {
+      const fresh = (await refetchAllowance()).data as bigint | undefined;
+      if ((fresh ?? allowance) < restorePrice) {
+        setStep("approving");
+        toast.loading("Approve the G$ spend in your wallet…", { id });
+        const approveHash = await tx.send(
+          "approve",
+          [CONTRACT_ADDRESSES.onwardClaims, restorePrice],
+          "restore",
+          GDOLLAR_TARGET,
+        );
+        toast.loading("Confirming approval…", { id });
+        if (!(await tx.wait(approveHash)))
+          throw new Error("The approval didn't go through.");
+        void refetchAllowance();
+      }
 
-    if (allowance < restorePrice) {
-      setStep("approving");
-      approve(restorePrice);
-    } else {
       setStep("restoring");
-      restoreStreak();
+      toast.loading("Confirm the restore payment…", { id });
+      const hash = await tx.send("restoreStreak", [], "restore");
+      toast.loading("Restoring your streak…", { id });
+      if (!(await tx.wait(hash)))
+        throw new Error("The restore payment didn't go through.");
+
+      // Paid on-chain; now record it. A failure here is not a lost payment.
+      setStep("finishing");
+      let recordError: string | null = null;
+      try {
+        const res = await authFetch("/api/streak/restore", {
+          method: "POST",
+          body: JSON.stringify({ txHash: hash, day: paidDay }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) recordError = json.error ?? "Restore failed";
+      } catch (e) {
+        recordError = e instanceof Error ? e.message : "Network error";
+      }
+      if (recordError) {
+        toast.error("Restore couldn't be completed", {
+          id,
+          description: recordError,
+        });
+        return;
+      }
+
+      toast.success("Streak restored", {
+        id,
+        description: "Your streak is back. Keep it going.",
+      });
+      await Promise.all([
+        refetch(),
+        qc.invalidateQueries({ queryKey: ["streak", "rewards"] }),
+        qc.invalidateQueries({ queryKey: ["streak", "status", "verify"] }),
+        qc.invalidateQueries({ queryKey: ["streak", "restore-status"] }),
+      ]);
+      if (onRestore) await onRestore({ price, missedDays: missed_days });
+    } catch (err) {
+      const rejected = isUserRejection(err);
+      toast.error(rejected ? "Cancelled" : "Restore failed", {
+        id,
+        description: rejected
+          ? undefined
+          : txErrorMessage(err) || "Please try again.",
+      });
+    } finally {
+      setStep("idle");
     }
   };
 
@@ -182,7 +151,7 @@ export function StreakRestorePrompt({
       ? "Approve…"
       : step === "restoring"
         ? "Restoring…"
-        : bridging
+        : step === "finishing"
           ? "Finishing…"
           : `Restore for ${data.price} G$`;
 

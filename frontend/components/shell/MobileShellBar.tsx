@@ -1,29 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useMounted } from "@/hooks/useMounted";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Squash as Hamburger } from "hamburger-react";
 import { X } from "lucide-react";
 import { HOME_ROUTE } from "@/lib/nav/routes";
-import { getRightPanel, RightPanelContent } from "./RightPanel";
+import { hasRightPanel, RightPanelContent } from "./RightPanel";
 import Image from "next/image";
 
 export function MobileShellBar() {
   const pathname = usePathname();
-  const hasPanel = Boolean(getRightPanel(pathname));
+  const hasPanel = hasRightPanel(pathname);
 
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
 
-  useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    if (open) setHasOpened(true);
-  }, [open]);
+  if (open && !hasOpened) setHasOpened(true);
 
-  useEffect(() => setOpen(false), [pathname]);
+  const [lastPath, setLastPath] = useState(pathname);
+  if (pathname !== lastPath) {
+    setLastPath(pathname);
+    setOpen(false);
+  }
 
   const close = useCallback(() => setOpen(false), []);
 
