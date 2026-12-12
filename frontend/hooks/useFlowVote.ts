@@ -133,7 +133,7 @@ export function useFlowVote(address: Address) {
   const [snapshot, setSnapshot] = useState<FlowSnapshot | null>(null);
   const [amount, setAmountState] = useState("");
   const [review, setReview] = useState<Review | null>(null);
- 
+
   const [pending, setPending] = useState<Pending | null>(() =>
     readPending(address),
   );
@@ -315,7 +315,11 @@ export function useFlowVote(address: Address) {
 
     setBusy("Adding a little CELO for the network fee…");
     try {
-      await authFetch("/api/gas/prepare", { method: "POST" });
+      await authFetch("/api/gas/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ purpose: "vote" }),
+      });
     } catch {
       // Checked below by reading the balance.
     }

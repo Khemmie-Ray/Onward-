@@ -294,7 +294,11 @@ export default function PlayPage() {
 
     setPremiumStep("init");
     try {
-      const gasRes = await authFetch("/api/gas/prepare", { method: "POST" });
+      const gasRes = await authFetch("/api/gas/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ purpose: "stake" }),
+      });
       const gas = (await gasRes.json()) as { ready?: boolean; reason?: string };
       if (!gas?.ready) {
         setPremiumError(
