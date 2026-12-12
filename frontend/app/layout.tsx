@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Sora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Providers from "@/contexts/Providers";
 import { Toaster } from "sonner";
 import { ReferralCapture } from "@/components/shared/ReferralCapture";
 
-const bricolage = Bricolage_Grotesque({
-  subsets: ["latin"],
+const bricolage = localFont({
+  src: "./fonts/bricolage-grotesque-latin-wght-normal.woff2",
   variable: "--font-bricolage",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
+  weight: "200 800",
 });
 
-const sora = Sora({
-  subsets: ["latin"],
+const sora = localFont({
+  src: "./fonts/sora-latin-wght-normal.woff2",
   variable: "--font-sora",
   display: "swap",
-  weight: ["300", "400", "500", "600"],
+  weight: "100 800",
 });
 
 export const metadata: Metadata = {
