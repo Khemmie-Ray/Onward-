@@ -7,9 +7,10 @@ import { useConnection } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { useMounted } from "@/hooks/useMounted";
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const [isMounted, setIsMounted] = useState(false);
+  const isMounted = useMounted();
   const router = useRouter();
   const pathname = usePathname();
   const { isConnecting, isReconnecting } = useConnection();
@@ -21,10 +22,6 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const t = setTimeout(() => setHydrationTimedOut(true), 4000);
     return () => clearTimeout(t);
-  }, []);
-
-  useEffect(() => {
-    setIsMounted(true);
   }, []);
 
   const isSessionLoading = sessionStatus === "loading";
