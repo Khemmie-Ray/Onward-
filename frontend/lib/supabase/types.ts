@@ -911,7 +911,7 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: {};
+    Views: { [_ in never]: never };
     Functions: {
       copy_course_learn_history: {
         Args: { p_course_slug: string };
@@ -1061,8 +1061,8 @@ export type Database = {
         Returns: string;
       };
     };
-    Enums: {};
-    CompositeTypes: {};
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
   };
 };
 

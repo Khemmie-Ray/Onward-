@@ -1,3 +1,4 @@
+import type { Abi } from "viem";
 import { publicClient } from "@/lib/onchain/badges";
 import { onwardClaimsAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
@@ -104,10 +105,9 @@ export async function getVolumeBreakdownG(): Promise<{
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function readCounter(
   address: `0x${string}`,
-  abi: any,
+  abi: Abi,
   functionName: string,
 ): Promise<bigint> {
   try {
