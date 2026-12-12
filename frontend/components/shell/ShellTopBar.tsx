@@ -1,20 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConnection } from "wagmi";
 import { WalletPill } from "@/components/auth/WalletPill";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useOnwardLogout } from "@/hooks/useOnwardLogout";
+import { useMounted } from "@/hooks/useMounted";
 
 export function ShellTopBar() {
   const { address, isConnected, isConnecting, isReconnecting } =
     useConnection();
   const authFetch = useAuthFetch();
   const logout = useOnwardLogout();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useMounted();
 
   const isHydrating = isConnecting || isReconnecting;
 
