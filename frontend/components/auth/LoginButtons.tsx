@@ -3,18 +3,32 @@
 import { useState } from "react";
 import { useWeb3AuthConnect, useWeb3Auth } from "@web3auth/modal/react";
 import { Loader2, Wallet, ArrowRight } from "lucide-react";
-import { WALLET_CONNECTORS, AUTH_CONNECTION } from "@web3auth/modal";
+import { useOnwardLogout } from "@/hooks/useOnwardLogout";
+import {
+  WALLET_CONNECTORS,
+  AUTH_CONNECTION,
+  CONNECTOR_STATUS,
+} from "@web3auth/modal";
 
 type Method = "google" | "email" | "wallet" | null;
 
 export function LoginButtons() {
   const { connectTo, loading: connecting, error } = useWeb3AuthConnect();
-  const { isInitialized } = useWeb3Auth();
+  const { isInitialized, web3Auth } = useWeb3Auth();
 
   const [activeMethod, setActiveMethod] = useState<Method>(null);
   const [email, setEmail] = useState("");
+  const [walletNotice, setWalletNotice] = useState<string | null>(null);
+  const [staleSession, setStaleSession] = useState(false);
+  const logout = useOnwardLogout();
 
   const anyBusy = !isInitialized || connecting;
+
+  const noteConnectError = (e: unknown) => {
+    if (e instanceof Error && e.message.includes("Already connected")) {
+      setStaleSession(true);
+    }
+  };
 
   const loginWithGoogle = async () => {
     if (anyBusy) return;
@@ -25,6 +39,7 @@ export function LoginButtons() {
       });
     } catch (e) {
       console.error("[google connect]", e);
+      noteConnectError(e);
       setActiveMethod(null);
     }
   };
@@ -39,17 +54,40 @@ export function LoginButtons() {
       });
     } catch (e) {
       console.error("[email connect]", e);
+      noteConnectError(e);
       setActiveMethod(null);
     }
   };
 
+  const metamaskProblem = (): string | null => {
+    const metamask = web3Auth?.getConnector(WALLET_CONNECTORS.METAMASK);
+    if (!metamask || metamask.status === CONNECTOR_STATUS.NOT_READY) {
+      return "MetaMask is still loading. Try again in a moment.";
+    }
+    const isPhone =
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if (isPhone || metamask.isInjected) return null;
+    const extensionOnPage = Boolean(
+      (window as Window & { ethereum?: { isMetaMask?: boolean } }).ethereum
+        ?.isMetaMask,
+    );
+    return extensionOnPage
+      ? "MetaMask was slow to respond. Refresh the page and try again."
+      : "We couldn't find MetaMask in this browser. Install the extension, or sign in with Google or email.";
+  };
+
   const loginWithWallet = async () => {
     if (anyBusy) return;
+    const problem = metamaskProblem();
+    setWalletNotice(problem);
+    if (problem) return;
     setActiveMethod("wallet");
     try {
       await connectTo(WALLET_CONNECTORS.METAMASK);
     } catch (e) {
       console.error("[wallet connect]", e);
+      noteConnectError(e);
       setActiveMethod(null);
     }
   };
@@ -60,7 +98,6 @@ export function LoginButtons() {
 
   return (
     <div className="flex w-full flex-col gap-4">
-      {/* Google */}
       <button
         onClick={loginWithGoogle}
         disabled={anyBusy}
@@ -80,8 +117,6 @@ export function LoginButtons() {
         </span>
         <div className="h-px flex-1 bg-indigo/10" />
       </div>
-
-      {/* Email */}
       <div className="flex flex-col gap-2">
         <label
           htmlFor="login-email"
@@ -120,7 +155,6 @@ export function LoginButtons() {
         </span>
         <div className="h-px flex-1 bg-indigo/10" />
       </div>
-      {/* wallet */}
       <button
         onClick={loginWithWallet}
         disabled={anyBusy}
@@ -134,7 +168,24 @@ export function LoginButtons() {
         Metamask
       </button>
 
-      {error && (
+      {walletNotice && (
+        <p className="text-center text-[11px] text-terracotta">
+          {walletNotice}
+        </p>
+      )}
+      {staleSession && (
+        <p className="text-center text-[11px] text-terracotta">
+          You&apos;re still connected from an earlier visit.{" "}
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="font-semibold underline transition hover:text-indigo focus-visible:outline-2 focus-visible:outline-indigo"
+          >
+            Start over
+          </button>
+        </p>
+      )}
+      {error && !walletNotice && !staleSession && (
         <p className="text-center text-[11px] text-terracotta">
           {error.message}
         </p>
