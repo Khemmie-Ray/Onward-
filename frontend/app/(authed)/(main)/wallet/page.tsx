@@ -7,6 +7,7 @@ import { formatUnits, type Address } from "viem";
 import { useTokenBalances, formatBalance } from "@/hooks/useTokenBalances";
 import { usePendingClaim } from "@/hooks/usePendingClaim";
 import { WalletActions } from "@/components/dashboard/profile/WalletActions";
+import { StreakShop } from "@/components/dashboard/streak/StreakShop";
 
 export default function WalletPage() {
   const { address } = useConnection();
@@ -22,6 +23,10 @@ export default function WalletPage() {
 
       <div className="mt-5">
         <WalletActions />
+      </div>
+  
+      <div id="streak-shop" className="mt-5 scroll-mt-6 md:hidden">
+        <StreakShop />
       </div>
     </div>
   );
