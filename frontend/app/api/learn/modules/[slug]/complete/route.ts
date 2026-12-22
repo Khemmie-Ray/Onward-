@@ -6,7 +6,6 @@ import { mintModuleBadge } from "@/lib/onchain/badges";
 import { invalidateBadges } from "@/lib/server/badge-cache";
 import { markStreakDay } from "@/lib/streak-data";
 import { awardPoints } from "@/lib/server/point";
-import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 import { evaluateQuests } from "@/lib/server/quest";
 import { assertModulePlayable } from "@/lib/learn/lock";
 import { isCardCorrect, UNGRADED_CARD_TYPES } from "@/lib/learn/grading";
@@ -251,7 +250,6 @@ export async function POST(
     legacyCompletionId: completion.id,
   });
 
-  await triggerReferralOnFirstActivity(user.id);
   await markStreakDay(user.id);
   await evaluateQuests(user.id);
 
@@ -304,11 +302,12 @@ function gradeAnswers(cards: CardRow[], answers: NonNullable<Body["answers"]>) {
   };
 }
 
-function alreadyComplete(completion: DbSectionCompletion) {
+function alreadyComplete(completion: DbSectionCompletion, pointsReward = 0) {
   return NextResponse.json({
     status: "complete",
     already_completed: true,
     completion,
+    points_held: completion.points_held ? pointsReward : 0,
     onchain: {
       badgeTxHash: completion.badge_tx_hash ?? null,
       badgeTokenId: completion.badge_token_id
@@ -353,7 +352,8 @@ async function completeSection(
       { status: 403 },
     );
   }
-  if (access.completion) return alreadyComplete(access.completion);
+  if (access.completion)
+    return alreadyComplete(access.completion, access.section.points_reward);
 
   const served =
     (typeof versionId === "string"
@@ -418,6 +418,8 @@ async function completeSection(
       score: grade.totalGraded > 0 ? grade.correct : null,
       badgeTokenId: onchain.badgeTokenId !== "0" ? onchain.badgeTokenId : null,
       badgeTxHash: onchain.badgeTxHash,
+      // Verified learners get these points when they collect the badge.
+      pointsHeld: onchain.collectable,
     });
   } catch (err) {
     console.error("[learn complete] completion insert failed", err);
@@ -430,35 +432,38 @@ async function completeSection(
   if (!completion) {
     const recheck = await checkSectionAccess(slug, user.id);
     if (recheck.ok && recheck.completion)
-      return alreadyComplete(recheck.completion);
+      return alreadyComplete(recheck.completion, access.section.points_reward);
     return NextResponse.json({ error: "Please try again." }, { status: 409 });
   }
 
   let pointsAwarded = 0;
   let newPointsBalance: number | null = null;
-  try {
-    const pointsResult = await awardPoints({
-      userId: user.id,
-      delta: access.section.points_reward,
-      source: "module_complete",
-      referenceId: slug,
-      metadata: {
-        section_id: access.section.id,
-        quiz_score: grade.correct,
-        total_graded: grade.totalGraded,
-        flow: "learn_sections",
-      },
-    });
+  const pointsHeld = completion.points_held ? access.section.points_reward : 0;
+  if (!completion.points_held) {
+    try {
+      const pointsResult = await awardPoints({
+        userId: user.id,
+        delta: access.section.points_reward,
+        source: "module_complete",
+        referenceId: slug,
+        metadata: {
+          section_id: access.section.id,
+          quiz_score: grade.correct,
+          total_graded: grade.totalGraded,
+          flow: "learn_sections",
+        },
+      });
 
-    pointsAwarded = pointsResult.wasNew ? access.section.points_reward : 0;
-    newPointsBalance = pointsResult.newBalance;
-    await supabaseAdmin
-      .from("section_completions")
-      .update({ points_awarded: pointsAwarded })
-      .eq("id", completion.id);
-    completion = { ...completion, points_awarded: pointsAwarded };
-  } catch (err) {
-    console.error("[learn complete] points award failed", err);
+      pointsAwarded = pointsResult.wasNew ? access.section.points_reward : 0;
+      newPointsBalance = pointsResult.newBalance;
+      await supabaseAdmin
+        .from("section_completions")
+        .update({ points_awarded: pointsAwarded })
+        .eq("id", completion.id);
+      completion = { ...completion, points_awarded: pointsAwarded };
+    } catch (err) {
+      console.error("[learn complete] points award failed", err);
+    }
   }
 
   await mirrorToLegacyCompletion({
@@ -467,7 +472,6 @@ async function completeSection(
     completion,
   });
 
-  await triggerReferralOnFirstActivity(user.id);
   await markStreakDay(user.id);
   await evaluateQuests(user.id);
 
@@ -477,6 +481,7 @@ async function completeSection(
     correct: grade.correct,
     total: grade.totalGraded,
     points_awarded: pointsAwarded,
+    points_held: pointsHeld,
     new_points_balance: newPointsBalance,
     completion,
     onchain,
