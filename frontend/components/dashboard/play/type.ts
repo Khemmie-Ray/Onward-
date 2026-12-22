@@ -62,6 +62,7 @@ export type SubmitResponse = {
   level_after: number;
   precision_percent: number;
   points_awarded?: number;
+  points_held?: number;
   new_points_balance?: number | null;
   threshold: { minPrecisionPercent: number; minCorrect: number };
   onchain: {

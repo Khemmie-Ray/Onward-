@@ -26,7 +26,13 @@ contract UpgradeOnwardClaims is Script {
 
         vm.stopBroadcast();
 
-        console.log("Upgrade complete. Verify totalContestPaidG() reads 0 and");
-        console.log("existing reads (totalClaimedG, reserveBalance) are intact.");
+        OnwardClaims claims = OnwardClaims(proxy);
+        console.log("Upgrade complete. Check these still read as before:");
+        console.log("  totalClaimedG", claims.totalClaimedG());
+        console.log("  claimCount", claims.claimCount());
+        console.log("  reserveBalance", claims.reserveBalance());
+        console.log("  signer", claims.signer());
+        console.log("  welcomeRewardG", claims.welcomeRewardG());
+        console.log("  totalStreakPaidG", claims.totalStreakPaidG());
     }
 }

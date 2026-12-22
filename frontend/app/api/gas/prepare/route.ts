@@ -18,6 +18,7 @@ import { isVerifiedCached } from "@/lib/server/verification-cache";
 import { publicClient } from "@/lib/onchain/badges";
 import { gDollarAbi, whackStakeAbi } from "@/constants/abis";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
+import { heldRoundPoints, isListedPlayer } from "@/lib/server/players";
 import {
   FLOW_EPOCHS,
   FLOW_EPOCHS_END,
@@ -40,6 +41,7 @@ const SPONSORED: GasPurpose[] = [
   "streak",
   "vote",
   "stake",
+  "player",
 ];
 
 const DAILY_PREMIUM_CAP = 3;
@@ -151,6 +153,10 @@ async function hasOpenAction(
       .is("badge_token_id", null)
       .limit(1);
     return Boolean(legacy?.length);
+  }
+  if (purpose === "player") {
+    if ((await heldRoundPoints(userId)) === 0) return false;
+    return !(await isListedPlayer(userId, wallet));
   }
   if (purpose === "streak") {
     const { data } = await supabaseAdmin

@@ -7,6 +7,9 @@ import {
   signBadgeVoucher,
 } from "@/lib/onchain/badges";
 import { invalidateBadges } from "@/lib/server/badge-cache";
+import { awardPoints } from "@/lib/server/point";
+import { evaluateQuests } from "@/lib/server/quest";
+import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 
 const VOUCHER_TTL_SECONDS = 60 * 60;
@@ -17,6 +20,7 @@ export type UncollectedBadge = {
   slug: string;
   title: string;
   completed_at: string;
+  points_held: number;
 };
 
 type Found = {
@@ -97,10 +101,64 @@ async function recordBadge(
   }
 }
 
-/**
- * A voucher so the learner's own wallet mints the badge. If the badge is
- * already on-chain (minted earlier), it's just recorded instead.
- */
+async function releaseHeldPoints(
+  userId: string,
+  slug: string,
+  found: Found,
+): Promise<number> {
+  if (!found.section) return 0;
+  const { data: completion } = await supabaseAdmin
+    .from("section_completions")
+    .select("id, section_id, points_held")
+    .eq("id", found.section.completionId)
+    .maybeSingle();
+  if (!completion?.points_held) return 0;
+
+  const { data: section } = await supabaseAdmin
+    .from("course_sections")
+    .select("points_reward")
+    .eq("id", completion.section_id)
+    .maybeSingle();
+  const reward = section?.points_reward ?? 0;
+  if (reward <= 0) {
+    await supabaseAdmin
+      .from("section_completions")
+      .update({ points_held: false })
+      .eq("id", completion.id);
+    return 0;
+  }
+
+  try {
+    const result = await awardPoints({
+      userId,
+      delta: reward,
+      source: "module_complete",
+      referenceId: slug,
+      metadata: {
+        section_id: completion.section_id,
+        flow: "badge_collect",
+      },
+    });
+    const paid = result.wasNew ? reward : 0;
+    await supabaseAdmin
+      .from("section_completions")
+      .update({ points_held: false, points_awarded: paid })
+      .eq("id", completion.id)
+      .eq("points_held", true);
+    if (found.section.legacyCompletionId && paid > 0) {
+      await supabaseAdmin
+        .from("learn_completions")
+        .update({ points_awarded: paid })
+        .eq("id", found.section.legacyCompletionId);
+    }
+    if (paid > 0) await evaluateQuests(userId);
+    return paid;
+  } catch (err) {
+    console.error("[badge-collect] releasing held points failed", err);
+    return 0;
+  }
+}
+
 export async function issueBadgeVoucher(
   userId: string,
   wallet: Address,
@@ -131,6 +189,7 @@ export async function issueBadgeVoucher(
     const existing = await earnedBadge(wallet, slug);
     if (existing !== 0n) {
       await recordBadge(found, existing, null);
+      await releaseHeldPoints(userId, slug, found);
       return { ok: true, minted: true, token_id: existing.toString() };
     }
     const deadline = Math.floor(Date.now() / 1000) + VOUCHER_TTL_SECONDS;
@@ -155,7 +214,6 @@ export async function issueBadgeVoucher(
   }
 }
 
-/** Checks the learner's mint on-chain and records the badge. */
 export async function confirmBadge(
   userId: string,
   wallet: Address,
@@ -193,10 +251,11 @@ export async function confirmBadge(
   }
   await recordBadge(found, tokenId, txHash);
   invalidateBadges(wallet);
+  await releaseHeldPoints(userId, slug, found);
+  await triggerReferralOnFirstActivity(userId);
   return { ok: true, state: "collected", token_id: tokenId.toString() };
 }
 
-/** The signer mints it instead (no gas, unverified, or a wallet error). */
 export async function fallbackMintBadge(
   userId: string,
   wallet: Address,
@@ -216,6 +275,7 @@ export async function fallbackMintBadge(
     });
     await recordBadge(found, result.badgeTokenId, result.txHash);
     invalidateBadges(wallet);
+    await releaseHeldPoints(userId, slug, found);
     return {
       ok: true,
       token_id: result.badgeTokenId.toString(),
@@ -231,13 +291,14 @@ export async function fallbackMintBadge(
   }
 }
 
-/** Finished lessons whose badge hasn't been collected yet, newest first. */
 export async function listUncollected(
   userId: string,
 ): Promise<UncollectedBadge[]> {
   const { data: sections } = await supabaseAdmin
     .from("section_completions")
-    .select("completed_at, course_sections(slug, title)")
+    .select(
+      "completed_at, points_held, course_sections(slug, title, points_reward)",
+    )
     .eq("user_id", userId)
     .is("badge_token_id", null)
     .order("completed_at", { ascending: false })
@@ -248,17 +309,18 @@ export async function listUncollected(
     const s = row.course_sections as unknown as {
       slug: string;
       title: string;
+      points_reward: number;
     } | null;
     if (s && !out.has(s.slug)) {
       out.set(s.slug, {
         slug: s.slug,
         title: s.title,
         completed_at: row.completed_at,
+        points_held: row.points_held ? s.points_reward : 0,
       });
     }
   }
 
-  // Older module completions, except the ones that only mirror a section.
   const { data: mirrored } = await supabaseAdmin
     .from("section_completions")
     .select("legacy_completion_id")
@@ -284,6 +346,7 @@ export async function listUncollected(
         slug: m.slug,
         title: m.title,
         completed_at: row.completed_at,
+        points_held: 0,
       });
     }
   }

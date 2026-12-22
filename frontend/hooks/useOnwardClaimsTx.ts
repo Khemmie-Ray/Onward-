@@ -27,7 +27,8 @@ export type GasPurpose =
   | "streak"
   | "stake"
   | "freeze"
-  | "restore";
+  | "restore"
+  | "player";
 
 export const BADGES_TARGET = {
   address: CONTRACT_ADDRESSES.onwardBadges,

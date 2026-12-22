@@ -43,6 +43,7 @@ import {
 } from "@/hooks/useOnwardClaimsTx";
 import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 import { useIdentityContext } from "@/contexts/IdentityContext";
+import { ClaimRoundPoints } from "@/components/dashboard/play/ClaimRoundPoints";
 
 type Phase = "intro" | "playing" | "ended";
 
@@ -500,6 +501,7 @@ export default function PlayPage() {
       queryClient.invalidateQueries({ queryKey: ["leaderboard", "quests"] });
       queryClient.invalidateQueries({ queryKey: ["milestones"] });
       queryClient.invalidateQueries({ queryKey: ["streak", "rewards"] });
+      queryClient.invalidateQueries({ queryKey: ["play", "player"] });
     } catch (e) {
       console.error("[play submit failed]", e);
       setSubmitError(
@@ -730,6 +732,7 @@ export default function PlayPage() {
                           "Your free round today is used. Stake G$ to keep playing."}
                       </p>
                     )}
+                    <ClaimRoundPoints className="mt-3" />
                     {startError && (
                       <p className="mt-3 text-[12px] font-medium text-terracotta">
                         {startError}
@@ -745,6 +748,7 @@ export default function PlayPage() {
                   familyLabel={preview.family_label}
                   rewardAmount={submitData?.reward_g_amount ?? 0}
                   pointsAwarded={submitData?.points_awarded ?? 0}
+                  pointsHeld={submitData?.points_held ?? 0}
                   txPending={txPending}
                   txHash={settleTxHash}
                   error={submitError}

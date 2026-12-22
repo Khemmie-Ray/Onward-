@@ -12,6 +12,7 @@ export const GAS_PURPOSES = [
   "other",
   "badge",
   "streak",
+  "player",
 ] as const;
 export type GasPurpose = (typeof GAS_PURPOSES)[number];
 

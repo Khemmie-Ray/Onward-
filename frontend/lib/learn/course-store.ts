@@ -1,7 +1,11 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { computeLockStates } from "@/lib/learn/lock";
 import { getEnrolledCourseIds } from "@/lib/server/enrollment";
-import type { DbCourseModule, DbCourseSection, DbSectionCompletion } from "@/lib/supabase/types";
+import type {
+  DbCourseModule,
+  DbCourseSection,
+  DbSectionCompletion,
+} from "@/lib/supabase/types";
 
 // ─── The daily rule ─────────────────────────────────────────────────────────
 
@@ -29,7 +33,10 @@ export async function getDailyState(userId: string): Promise<DailyState> {
     .eq("user_id", userId)
     .gte("completed_at", utcDayStart().toISOString());
   if (error) throw new Error(`daily state failed: ${error.message}`);
-  return { done_today: (count ?? 0) > 0, resets_at: nextUtcDayStart().toISOString() };
+  return {
+    done_today: (count ?? 0) > 0,
+    resets_at: nextUtcDayStart().toISOString(),
+  };
 }
 
 // ─── Lock states ────────────────────────────────────────────────────────────
@@ -69,7 +76,9 @@ export function sectionLockStates(
   return states;
 }
 
-async function liveSections(moduleIds: string[]): Promise<(SectionRow & { module_id: string })[]> {
+async function liveSections(
+  moduleIds: string[],
+): Promise<(SectionRow & { module_id: string })[]> {
   if (moduleIds.length === 0) return [];
   const { data, error } = await supabaseAdmin
     .from("course_sections")
@@ -81,8 +90,14 @@ async function liveSections(moduleIds: string[]): Promise<(SectionRow & { module
   return (data ?? []) as (SectionRow & { module_id: string })[];
 }
 
-async function completedSectionIds(userId: string, sectionIds?: string[]): Promise<Set<string>> {
-  let query = supabaseAdmin.from("section_completions").select("section_id").eq("user_id", userId);
+async function completedSectionIds(
+  userId: string,
+  sectionIds?: string[],
+): Promise<Set<string>> {
+  let query = supabaseAdmin
+    .from("section_completions")
+    .select("section_id")
+    .eq("user_id", userId);
   if (sectionIds) {
     if (sectionIds.length === 0) return new Set();
     query = query.in("section_id", sectionIds);
@@ -102,7 +117,12 @@ export type ModuleCard = {
   status: DbCourseModule["status"];
   total_modules: number;
   completed_modules: number;
-  progress_state: "coming_soon" | "empty" | "not_started" | "in_progress" | "complete";
+  progress_state:
+    | "coming_soon"
+    | "empty"
+    | "not_started"
+    | "in_progress"
+    | "complete";
   next_module: {
     slug: string;
     title: string;
@@ -114,7 +134,11 @@ export type ModuleCard = {
 
 export async function listModules(
   userId: string,
-): Promise<{ enrolled: boolean; tracks: ModuleCard[]; daily: DailyState | null }> {
+): Promise<{
+  enrolled: boolean;
+  tracks: ModuleCard[];
+  daily: DailyState | null;
+}> {
   const enrolled = await getEnrolledCourseIds(userId);
   if (enrolled.size === 0) return { enrolled: false, tracks: [], daily: null };
 
@@ -187,7 +211,12 @@ export type SectionWithLock = {
 };
 
 export type ModuleDetail = {
-  track: { slug: string; title: string; description: string | null; status: string };
+  track: {
+    slug: string;
+    title: string;
+    description: string | null;
+    status: string;
+  };
   modules: SectionWithLock[];
   daily: DailyState;
 };
@@ -209,13 +238,21 @@ export async function getModuleDetail(
 
   const sections = await liveSections([mod.id]);
   const [completed, daily] = await Promise.all([
-    completedSectionIds(userId, sections.map((s) => s.id)),
+    completedSectionIds(
+      userId,
+      sections.map((s) => s.id),
+    ),
     getDailyState(userId),
   ]);
   const states = sectionLockStates(sections, completed, daily.done_today);
 
   return {
-    track: { slug: mod.slug, title: mod.title, description: mod.description, status: mod.status },
+    track: {
+      slug: mod.slug,
+      title: mod.title,
+      description: mod.description,
+      status: mod.status,
+    },
     modules: sections.map((s) => ({
       id: s.id,
       slug: s.slug,
@@ -245,7 +282,10 @@ export type SectionAccess =
   | { ok: false; reason: "not_found" | "not_enrolled" | "locked" }
   | { ok: false; reason: "daily_limit"; resets_at: string };
 
-export async function checkSectionAccess(sectionSlug: string, userId: string): Promise<SectionAccess> {
+export async function checkSectionAccess(
+  sectionSlug: string,
+  userId: string,
+): Promise<SectionAccess> {
   const { data: section } = await supabaseAdmin
     .from("course_sections")
     .select(`module_id, ${SECTION_FIELDS}`)
@@ -259,10 +299,12 @@ export async function checkSectionAccess(sectionSlug: string, userId: string): P
     .select("id, slug, title, status, course_id")
     .eq("id", section.module_id)
     .maybeSingle();
-  if (!mod || mod.status !== "available") return { ok: false, reason: "not_found" };
+  if (!mod || mod.status !== "available")
+    return { ok: false, reason: "not_found" };
 
   const enrolled = await getEnrolledCourseIds(userId);
-  if (!enrolled.has(mod.course_id)) return { ok: false, reason: "not_enrolled" };
+  if (!enrolled.has(mod.course_id))
+    return { ok: false, reason: "not_enrolled" };
 
   const { data: completion } = await supabaseAdmin
     .from("section_completions")
@@ -276,22 +318,35 @@ export async function checkSectionAccess(sectionSlug: string, userId: string): P
 
   const siblings = await liveSections([mod.id]);
   const [completed, daily] = await Promise.all([
-    completedSectionIds(userId, siblings.map((s) => s.id)),
+    completedSectionIds(
+      userId,
+      siblings.map((s) => s.id),
+    ),
     getDailyState(userId),
   ]);
-  const state = sectionLockStates(siblings, completed, daily.done_today).get(section.id) ?? "locked";
+  const state =
+    sectionLockStates(siblings, completed, daily.done_today).get(section.id) ??
+    "locked";
 
   if (state === "locked") return { ok: false, reason: "locked" };
-  if (state === "tomorrow") return { ok: false, reason: "daily_limit", resets_at: daily.resets_at };
+  if (state === "tomorrow")
+    return { ok: false, reason: "daily_limit", resets_at: daily.resets_at };
   return { ok: true, section, module: moduleInfo, completion: null };
 }
 
 export async function touchSectionProgress(userId: string, sectionId: string) {
-  const { error } = await supabaseAdmin.from("section_progress").upsert(
-    { user_id: userId, section_id: sectionId, last_active_at: new Date().toISOString() },
-    { onConflict: "user_id,section_id" },
-  );
-  if (error) console.error("[course-store] progress update failed", error.message);
+  const { error } = await supabaseAdmin
+    .from("section_progress")
+    .upsert(
+      {
+        user_id: userId,
+        section_id: sectionId,
+        last_active_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,section_id" },
+    );
+  if (error)
+    console.error("[course-store] progress update failed", error.message);
 }
 
 export async function insertSectionCompletion(input: {
@@ -301,6 +356,8 @@ export async function insertSectionCompletion(input: {
   score: number | null;
   badgeTokenId: string | null;
   badgeTxHash: string | null;
+  /** True when the points wait until the learner collects the badge. */
+  pointsHeld?: boolean;
 }): Promise<DbSectionCompletion | null> {
   const { data, error } = await supabaseAdmin
     .from("section_completions")
@@ -313,6 +370,7 @@ export async function insertSectionCompletion(input: {
       badge_token_id: input.badgeTokenId,
       badge_tx_hash: input.badgeTxHash,
       source: "live",
+      points_held: input.pointsHeld ?? false,
     })
     .select()
     .single();

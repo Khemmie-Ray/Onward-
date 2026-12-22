@@ -1,3 +1,4 @@
+// frontend/lib/supabase/types.ts
 export type FlipCardContent = {
   front: string;
   hint: string;
@@ -138,7 +139,8 @@ export type DbGasTopup = {
     | "restore"
     | "other"
     | "badge"
-    | "streak";
+    | "streak"
+    | "player";
   outcome: GasTopupOutcome;
   detail: string | null;
   balance_before: string | null;
@@ -235,6 +237,7 @@ export type DbGameSession = {
   level_badge_tx_hash: string | null;
   level_before: number | null;
   level_after: number | null;
+  points_held: boolean;
 };
 
 export type StreakDaySource = "played" | "freeze" | "restore" | "manual";
@@ -289,6 +292,13 @@ export type DbPointClaim = {
   mode: "signer" | "user";
   voucher_deadline: string | null;
   fallback_reason: string | null;
+};
+
+export type DbOnchainPlayer = {
+  user_id: string;
+  wallet: string;
+  tx_hash: string | null;
+  joined_at: string;
 };
 
 export type DbWelcomeReward = {
@@ -895,6 +905,13 @@ export type Database = {
         Update: Partial<DbPartner>;
         Relationships: [];
       };
+      onchain_players: {
+        Row: DbOnchainPlayer;
+        Insert: Pick<DbOnchainPlayer, "user_id" | "wallet"> &
+          Partial<DbOnchainPlayer>;
+        Update: Partial<DbOnchainPlayer>;
+        Relationships: [];
+      };
       welcome_rewards: {
         Row: DbWelcomeReward;
         Insert: Pick<
@@ -1161,6 +1178,7 @@ export type DbSectionCompletion = {
   badge_tx_hash: string | null;
   source: "live" | "copied";
   legacy_completion_id: string | null;
+  points_held: boolean;
 };
 
 export type DbSectionProgress = {

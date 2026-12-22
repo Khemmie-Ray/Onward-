@@ -26,6 +26,7 @@ export function CompletionScreen({
   alreadyMinted,
   onchainError,
   collectable = false,
+  pointsHeld = 0,
   onNext,
   onExit,
   trackTitle,
@@ -42,8 +43,8 @@ export function CompletionScreen({
   badgeTokenId?: string | null;
   alreadyMinted?: boolean;
   onchainError?: string | null;
-  /** Verified learner: mint the badge from their own wallet. */
   collectable?: boolean | null;
+  pointsHeld?: number;
   onNext: () => void;
   onExit?: () => void;
   trackTitle?: string;
@@ -94,6 +95,7 @@ export function CompletionScreen({
     (!!badgeTokenId && badgeTokenId !== "0");
 
   const txPending = !badgeReady;
+  const pointsWaiting = collectable === true && !collected && pointsHeld > 0;
 
   return (
     <div className="no-scrollbar fixed inset-0 z-60 overflow-y-auto bg-indigo text-paper md:static md:z-auto md:min-h-130 md:rounded-[28px]">
@@ -134,7 +136,9 @@ export function CompletionScreen({
             <b className="display text-[26px] tabular-nums">
               +{displayedReward}
             </b>
-            <span className="text-[12px] font-semibold">points earned</span>
+            <span className="text-[12px] font-semibold">
+              {pointsWaiting ? "points waiting" : "points earned"}
+            </span>
           </div>
           <div className="flex flex-col gap-0.5 rounded-[18px] bg-[#CDC4FB] p-3.5 text-indigo">
             <b className="display text-[26px] tabular-nums">
@@ -176,11 +180,16 @@ export function CompletionScreen({
                 ) : (
                   <Wallet size={15} strokeWidth={2.5} />
                 )}
-                {collecting ? "Collecting your badge…" : "Collect your badge"}
+                {collecting
+                  ? "Collecting your badge…"
+                  : pointsWaiting
+                    ? `Collect badge for +${pointsHeld} points`
+                    : "Collect your badge"}
               </button>
               <span className="text-paper/70">
-                Mint it to your wallet. We cover the network fee. You can also
-                collect it later from your profile.
+                {pointsWaiting
+                  ? "Your points arrive once the badge is in your wallet. We cover the network fee. You can also collect it later from your profile."
+                  : "Mint it to your wallet. We cover the network fee. You can also collect it later from your profile."}
               </span>
               {collectError && (
                 <span className="font-semibold text-terracotta-tint">
