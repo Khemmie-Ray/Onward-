@@ -120,6 +120,7 @@ export function useCollectBadge() {
       } finally {
         setCollecting(null);
         void queryClient.invalidateQueries({ queryKey: ["badges"] });
+        void queryClient.invalidateQueries({ queryKey: ["points"] });
       }
     },
     [post, tx, authFetch, fallback, queryClient],

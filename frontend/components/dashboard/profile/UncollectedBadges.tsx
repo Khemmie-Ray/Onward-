@@ -7,7 +7,12 @@ import { Award, Loader2, Wallet } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useCollectBadge } from "@/hooks/useCollectBadge";
 
-type Uncollected = { slug: string; title: string; completed_at: string };
+type Uncollected = {
+  slug: string;
+  title: string;
+  completed_at: string;
+  points_held?: number;
+};
 
 export function UncollectedBadges({
   onCollected,
@@ -34,6 +39,7 @@ export function UncollectedBadges({
   });
 
   if (!data || data.length === 0) return null;
+  const waiting = data.reduce((sum, b) => sum + (b.points_held ?? 0), 0);
 
   const onCollect = async (slug: string) => {
     setErrors((e) => ({ ...e, [slug]: "" }));
@@ -58,6 +64,7 @@ export function UncollectedBadges({
       </div>
       <p className="mt-1 text-[12.5px] text-fg-soft">
         Mint each badge to your wallet. We cover the network fee.
+        {waiting > 0 && ` ${waiting} points arrive as you collect them.`}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
         {data.map((b) => (
@@ -69,6 +76,11 @@ export function UncollectedBadges({
               <p className="truncate text-[13.5px] font-semibold text-indigo">
                 {b.title}
               </p>
+              {(b.points_held ?? 0) > 0 && (
+                <p className="text-[12px] font-semibold text-forest">
+                  +{b.points_held} points waiting
+                </p>
+              )}
               {errors[b.slug] && (
                 <p className="text-[12px] text-terracotta">{errors[b.slug]}</p>
               )}

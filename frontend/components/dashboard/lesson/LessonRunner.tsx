@@ -53,6 +53,8 @@ type CompletionState = {
   alreadyMinted: boolean;
   onchainError: string | null;
   collectable: boolean | null;
+  /** Points that arrive when the learner collects the badge. */
+  pointsHeld: number;
 };
 
 export function LessonRunner({
@@ -169,6 +171,7 @@ export function LessonRunner({
       alreadyMinted: false,
       onchainError: null,
       collectable: null,
+      pointsHeld: 0,
     });
 
     try {
@@ -221,6 +224,7 @@ export function LessonRunner({
               alreadyMinted: data.onchain?.alreadyMinted === true,
               onchainError: data.onchain?.onchainError ?? null,
               collectable: data.onchain?.collectable === true,
+              pointsHeld: Number(data.points_held) || 0,
             }
           : prev,
       );
@@ -272,6 +276,7 @@ export function LessonRunner({
         alreadyMinted={completion.alreadyMinted}
         onchainError={completion.onchainError}
         collectable={completion.collectable}
+        pointsHeld={completion.pointsHeld}
         onNext={onChooseNext}
         onExit={onExit}
         trackTitle={trackTitle}
