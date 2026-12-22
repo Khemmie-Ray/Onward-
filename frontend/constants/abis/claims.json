@@ -9,6 +9,13 @@
   },
   {
     "type": "function",
+    "name": "PLAYER_TYPEHASH",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "bytes32", "internalType": "bytes32" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "RATE_SCALE",
     "inputs": [],
     "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
@@ -193,12 +200,29 @@
   },
   {
     "type": "function",
+    "name": "isPlayer",
+    "inputs": [{ "name": "", "type": "address", "internalType": "address" }],
+    "outputs": [{ "name": "", "type": "bool", "internalType": "bool" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "isVerified",
     "inputs": [
       { "name": "user", "type": "address", "internalType": "address" }
     ],
     "outputs": [{ "name": "", "type": "bool", "internalType": "bool" }],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "joinPlayers",
+    "inputs": [
+      { "name": "deadline", "type": "uint256", "internalType": "uint256" },
+      { "name": "signature", "type": "bytes", "internalType": "bytes" }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -238,6 +262,13 @@
   {
     "type": "function",
     "name": "perUserWeeklyCapG",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "playerCount",
     "inputs": [],
     "outputs": [{ "name": "", "type": "uint256", "internalType": "uint256" }],
     "stateMutability": "view"
@@ -873,6 +904,25 @@
   },
   {
     "type": "event",
+    "name": "PlayerJoined",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "playerNumber",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "RateChanged",
     "inputs": [
       {
@@ -1143,6 +1193,7 @@
       { "name": "target", "type": "address", "internalType": "address" }
     ]
   },
+  { "type": "error", "name": "AlreadyPlayer", "inputs": [] },
   { "type": "error", "name": "AlreadySettled", "inputs": [] },
   { "type": "error", "name": "BelowMinimum", "inputs": [] },
   {

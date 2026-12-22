@@ -57,7 +57,7 @@ export async function settleClaim(args: {
   } catch (err) {
     throw new SentButUnconfirmedError(txHash, err);
   }
-  
+
   if (receipt.status !== "success")
     throw new Error(`settle reverted: ${txHash}`);
 
@@ -187,6 +187,33 @@ export async function signStreakVoucher(args: {
   });
 }
 
+export async function signPlayerVoucher(args: {
+  userWallet: Address;
+  deadline: number;
+}): Promise<Hex> {
+  return walletClient.signTypedData({
+    account: walletClient.account,
+    domain: voucherDomain(),
+    types: {
+      JoinPlayers: [
+        { name: "user", type: "address" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "JoinPlayers",
+    message: { user: args.userWallet, deadline: BigInt(args.deadline) },
+  });
+}
+
+export async function isPlayerOnchain(userWallet: Address): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: CONTRACT_ADDRESSES.onwardClaims,
+    abi: onwardClaimsAbi,
+    functionName: "isPlayer",
+    args: [userWallet],
+  })) as boolean;
+}
+
 export async function isClaimSettled(claimId: Hex): Promise<boolean> {
   return (await publicClient.readContract({
     address: CONTRACT_ADDRESSES.onwardClaims,
@@ -217,7 +244,7 @@ export type TxCheck = "confirmed" | "pending" | "reverted" | "mismatch";
 
 export async function checkClaimsTx(args: {
   txHash: Hex;
-  event: "Claimed" | "WelcomeClaimed";
+  event: "Claimed" | "WelcomeClaimed" | "PlayerJoined";
   userWallet: Address;
   claimId?: Hex;
 }): Promise<TxCheck> {
