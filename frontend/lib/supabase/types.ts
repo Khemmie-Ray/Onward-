@@ -215,12 +215,14 @@ export type DbGameSession = {
   items: { pattern_id: string; is_scam: boolean }[];
   popup_duration_ms: number;
   total_seconds: number;
-  status: "pending" | "active" | "submitted" | "expired";
+  status: "pending" | "active" | "submitted" | "expired" | "flagged";
   last_heartbeat_at: string | null;
   mode: "free" | "premium";
   difficulty: "easy" | "hard" | "superhard";
   started_at: string;
+  began_at: string | null;
   completed_at: string | null;
+  flag_reason: string | null;
   appeared_scams: number | null;
   score: number | null;
   correct_whacks: number | null;
