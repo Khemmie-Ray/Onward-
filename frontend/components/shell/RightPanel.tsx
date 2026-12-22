@@ -10,6 +10,7 @@ import { WalletRightPanel } from "./panels/WalletRightPanel";
 import { LearnTrackRightPanel } from "./panels/LearnTrackRightPanel";
 import { StatBar } from "./StatBar";
 import { VoteCard } from "./VoterCard";
+import { StreakNudgeCard } from "./StreakNudgeCard";
 
 type PanelEntry = {
   match: (pathname: string) => boolean;
@@ -55,6 +56,7 @@ export function RightPanelContent() {
     <>
       <StatBar />
       <VoteCard />
+      <StreakNudgeCard />
       {entry.render()}
     </>
   );
@@ -69,6 +71,7 @@ export function RightPanelOutlet() {
     <aside className="no-scrollbar hidden h-full w-full flex-col gap-3 overflow-y-auto py-6 px-4 lg:flex md:flex">
       <StatBar />
       <VoteCard />
+      <StreakNudgeCard />
       {entry.render()}
     </aside>
   );
