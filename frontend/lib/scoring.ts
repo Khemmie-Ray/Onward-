@@ -59,9 +59,6 @@ export function gradeRound(input: GradeInput): GradeResult {
   const totalScams = correctWhacks + missedScams;
   const recall = totalScams > 0 ? correctWhacks / totalScams : 0;
 
-  // A tier can only make a round harder. Each rule takes the stricter of the
-  // mode's base and the tier's value, so a hard tier never lowers the bar a
-  // premium round already has.
   const base = mode === "premium" ? SCORING.premium : SCORING.free;
   const o = input.overrides;
   const minPrecision = Math.max(base.minPrecision, o?.minPrecision ?? 0);
@@ -113,4 +110,45 @@ export function passThresholdText(mode: PlayMode): string {
 export function rewardText(mode: PlayMode): string {
   const points = mode === "premium" ? 50 : 25;
   return `${points} points`;
+}
+
+export const ROUND_TIMING = {
+  browserRoundSeconds: 60,
+  earlySlackMs: 3_000,
+  lateLimitMs: 30 * 60_000,
+} as const;
+
+export type RoundFlag = "too_fast" | "too_late" | "over_ceiling";
+
+export function maxScamsPossible(args: {
+  roundSeconds: number;
+  baseSpawnDelayMs: number;
+  listLength: number;
+  scamsInList: number;
+}): number {
+  const { roundSeconds, baseSpawnDelayMs, listLength, scamsInList } = args;
+  if (listLength <= 0 || baseSpawnDelayMs <= 0) return 0;
+  const maxSpawns = Math.floor((roundSeconds * 1000) / baseSpawnDelayMs) + 1;
+  const fullPasses = Math.floor(maxSpawns / listLength);
+  const leftover = maxSpawns % listLength;
+  return fullPasses * scamsInList + Math.min(leftover, scamsInList);
+}
+
+export function roundFlag(args: {
+  beganAt: string;
+  submittedAt: number;
+  roundSeconds: number;
+  correctWhacks: number;
+  maxScams: number;
+}): RoundFlag | null {
+  const began = Date.parse(args.beganAt);
+  if (!Number.isNaN(began)) {
+    const elapsed = args.submittedAt - began;
+    if (elapsed < args.roundSeconds * 1000 - ROUND_TIMING.earlySlackMs) {
+      return "too_fast";
+    }
+    if (elapsed > ROUND_TIMING.lateLimitMs) return "too_late";
+  }
+  if (args.correctWhacks > args.maxScams) return "over_ceiling";
+  return null;
 }

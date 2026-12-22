@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
       .eq("mode", "free")
-      .in("status", ["active", "submitted", "expired"])
+      .in("status", ["active", "submitted", "expired", "flagged"])
       .gte("started_at", todayStart.toISOString());
 
     const freeAvailable =

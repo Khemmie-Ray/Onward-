@@ -39,7 +39,11 @@ export async function GET(request: Request) {
     );
 
     if (match) {
-      if (match.status === "submitted" || match.status === "expired") {
+      if (
+        match.status === "submitted" ||
+        match.status === "expired" ||
+        match.status === "flagged"
+      ) {
         return NextResponse.json({
           resumable: false,
           needsForfeit: true,
@@ -49,7 +53,7 @@ export async function GET(request: Request) {
             "A previous staked round didn't resolve. Forfeit to release your funds.",
         });
       }
-     
+
       return NextResponse.json({
         resumable: true,
         round_id: match.id,

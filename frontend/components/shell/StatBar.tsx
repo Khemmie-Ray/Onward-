@@ -51,7 +51,7 @@ export function StatBar() {
   return (
     <div className="flex items-stretch rounded-2xl bg-paper p-1 shadow-[0_4px_14px_rgba(31,58,110,0.06)]">
       <Segment
-        href="/play"
+        href="/wallet#streak-shop"
         label="day streak"
         value={streak.toLocaleString()}
         loading={streakLoading}

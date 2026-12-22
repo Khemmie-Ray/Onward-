@@ -50,7 +50,6 @@ export class NoGasError extends Error {
   }
 }
 
-/** A short, readable message from a wallet or contract error. */
 export function txErrorMessage(err: unknown): string {
   if (err instanceof NoGasError) return err.message;
   const e = err as { shortMessage?: unknown; message?: unknown } | null;
@@ -103,7 +102,7 @@ export function useOnwardClaimsTx() {
         await authFetch("/api/gas/prepare", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ purpose }),
+          body: JSON.stringify({ purpose, needed: needed.toString() }),
         });
       } catch {
         // checked below by reading the balance
