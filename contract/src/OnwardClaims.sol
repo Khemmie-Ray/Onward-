@@ -105,7 +105,13 @@ contract OnwardClaims is
     mapping(address => bool) public welcomeClaimed;
     uint256 public totalWelcomePaidG;
 
-    uint256[27] private __gap;
+    /// @dev Added in the players upgrade. Consumes two former __gap slots.
+    /// @notice Wallets that joined the on-chain player list.
+    mapping(address => bool) public isPlayer;
+    /// @notice How many wallets have joined the player list.
+    uint256 public playerCount;
+
+    uint256[25] private __gap;
 
     uint256 public constant RATE_SCALE = 1e18;
     uint256 private constant DAY = 1 days;
@@ -123,6 +129,8 @@ contract OnwardClaims is
         );
     bytes32 public constant WELCOME_TYPEHASH =
         keccak256("Welcome(address user,uint256 deadline)");
+    bytes32 public constant PLAYER_TYPEHASH =
+        keccak256("JoinPlayers(address user,uint256 deadline)");
     bytes32 public constant STREAK_TYPEHASH =
         keccak256("StreakClaim(address user,uint256 day,uint256 deadline)");
 
@@ -181,6 +189,7 @@ contract OnwardClaims is
     );
     event WelcomeRewardSet(uint256 previous, uint256 current);
     event WelcomeClaimed(address indexed user, uint256 amount);
+    event PlayerJoined(address indexed user, uint256 playerNumber);
 
     error NotSigner();
     error ZeroAddress();
@@ -205,6 +214,7 @@ contract OnwardClaims is
     error InvalidVoucher();
     error WelcomeDisabled();
     error WelcomeAlreadyClaimed();
+    error AlreadyPlayer();
 
     modifier onlySigner() {
         if (msg.sender != signer) revert NotSigner();
@@ -303,6 +313,29 @@ contract OnwardClaims is
         gDollar.safeTransfer(msg.sender, amount);
 
         emit WelcomeClaimed(msg.sender, amount);
+    }
+
+    /**
+     * @notice Adds a verified wallet to the on-chain player list, once.
+     * @dev Sent by the player with a signer voucher, so only Onward players
+     *      join. Moves no tokens.
+     */
+    function joinPlayers(
+        uint256 deadline,
+        bytes calldata signature
+    ) external whenNotPaused {
+        if (block.timestamp > deadline) revert VoucherExpired();
+        _checkVoucher(
+            keccak256(abi.encode(PLAYER_TYPEHASH, msg.sender, deadline)),
+            signature
+        );
+        if (!isVerified(msg.sender)) revert NotVerified();
+        if (isPlayer[msg.sender]) revert AlreadyPlayer();
+
+        isPlayer[msg.sender] = true;
+        playerCount += 1;
+
+        emit PlayerJoined(msg.sender, playerCount);
     }
 
     /// @notice Welcome reward in G$ wei. 0 disables it.
