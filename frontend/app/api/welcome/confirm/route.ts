@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isHex, type Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { confirmWelcome } from "@/lib/server/welcome";
+import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 
 export async function POST(request: Request) {
   const auth = await requireCompletedProfile(request);
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
       { status: result.status },
     );
   }
+
+  if (result.state === "claimed") await triggerReferralOnFirstActivity(user.id);
   return NextResponse.json(
     { ok: true, state: result.state, pending: result.state === "pending" },
     { status: result.state === "pending" ? 202 : 200 },

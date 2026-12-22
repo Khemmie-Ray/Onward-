@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isHex, type Address } from "viem";
 import { requireCompletedProfile } from "@/lib/auth";
 import { confirmUserClaim } from "@/lib/server/user-claims";
+import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 
 export async function POST(request: Request) {
   const auth = await requireCompletedProfile(request);
@@ -31,6 +32,9 @@ export async function POST(request: Request) {
       { status: result.status },
     );
   }
+  // Claiming from their own wallet is an on-chain claim referrals count.
+  if (result.state === "confirmed")
+    await triggerReferralOnFirstActivity(user.id);
   return NextResponse.json(
     {
       ok: true,
