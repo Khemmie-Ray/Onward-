@@ -11,6 +11,8 @@ const FAUCET_ADDRESS = CONTRACT_ADDRESSES.celoFaucet;
 
 export const MIN_GAS_CELO = parseEther("0.2");
 
+export const DEFAULT_NEED_CELO = parseEther("0.15");
+
 const FAUCET_ABI = [
   {
     name: "canTop",
@@ -102,7 +104,10 @@ function errorText(err: unknown): string {
   return text.slice(0, 300);
 }
 
-export async function ensureGas(userWallet: Address): Promise<GasPrepResult> {
+export async function ensureGas(
+  userWallet: Address,
+  needed: bigint = DEFAULT_NEED_CELO,
+): Promise<GasPrepResult> {
   const balance = await publicClient.getBalance({ address: userWallet });
 
   if (balance >= MIN_GAS_CELO) {
@@ -128,7 +133,7 @@ export async function ensureGas(userWallet: Address): Promise<GasPrepResult> {
   } catch (err) {
     console.error("[faucet] canTop failed", err);
     return {
-      ready: false,
+      ready: balance >= needed,
       topped: false,
       txHash: null,
       balance,
@@ -138,14 +143,15 @@ export async function ensureGas(userWallet: Address): Promise<GasPrepResult> {
     };
   }
   if (!eligible) {
+    const enough = balance >= needed;
     return {
-      ready: false,
+      ready: enough,
       topped: false,
       txHash: null,
       balance,
       reason: "faucet_declined",
       balanceBefore: balance,
-      detail: await declineDetail(userWallet, balance),
+      detail: `${await declineDetail(userWallet, balance)}${enough ? "; had enough for this action" : ""}`,
     };
   }
 
@@ -162,21 +168,19 @@ export async function ensureGas(userWallet: Address): Promise<GasPrepResult> {
 
     const newBalance = await publicClient.getBalance({ address: userWallet });
     return {
-      ready: newBalance >= MIN_GAS_CELO,
+      ready: newBalance >= needed,
       topped: true,
       txHash,
       balance: newBalance,
       reason: "topped",
       balanceBefore: balance,
       detail:
-        newBalance >= MIN_GAS_CELO
-          ? null
-          : "topped up but still below the minimum",
+        newBalance >= needed ? null : "topped up but still below what's needed",
     };
   } catch (err) {
     console.error("[faucet] topWallet failed", err);
     return {
-      ready: false,
+      ready: balance >= needed,
       topped: false,
       txHash: null,
       balance,

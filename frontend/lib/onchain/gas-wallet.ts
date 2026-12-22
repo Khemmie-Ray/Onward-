@@ -15,15 +15,14 @@ const KEY = process.env.ONWARD_GAS_WALLET_KEY as Hex | undefined;
 const RPC = process.env.CELO_RPC_URL ?? "https://forno.celo.org";
 
 const BACKUP_TOPUP_CELO = parseEther("0.2");
-const BACKUP_NEED_CELO = parseEther("0.02");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ONE_PER_MS = 7 * DAY_MS; 
-const WINDOW_MS = 30 * DAY_MS; 
+const ONE_PER_MS = 7 * DAY_MS;
+const WINDOW_MS = 30 * DAY_MS;
 const MAX_IN_WINDOW = 2;
-const LIFETIME_MAX = parseEther("1"); 
-const DAILY_BUDGET = parseEther("3"); 
-const GAS_PER_TX = parseEther("0.01");
+const LIFETIME_MAX = parseEther("1");
+const DAILY_BUDGET = parseEther("3");
+const GAS_PER_TX = parseEther("0.1");
 const MOVED_OUT_MARGIN = parseEther("0.02");
 
 export const backupGasEnabled = () => Boolean(KEY);
@@ -49,10 +48,11 @@ const sent = (r: TopupHistoryRow) => {
 export async function decideBackup(args: {
   wallet: Address;
   balance: bigint;
+  needed: bigint;
   history: TopupHistoryRow[];
   todaySent: bigint;
 }): Promise<BackupDecision> {
-  const { wallet, balance, history, todaySent } = args;
+  const { wallet, balance, needed, history, todaySent } = args;
   const now = Date.now();
 
   if (history.some((r) => r.detail?.startsWith("refused: moved out"))) {
@@ -62,7 +62,7 @@ export async function decideBackup(args: {
       movedOut: true,
     };
   }
-  if (balance >= BACKUP_NEED_CELO) {
+  if (balance >= needed) {
     return { allowed: false, reason: "wallet already has enough CELO" };
   }
 
@@ -118,6 +118,7 @@ export async function topUpFromGasWallet(
   user: Address,
   balanceBefore: bigint,
   nonce: number,
+  needed: bigint,
 ): Promise<GasPrepResult> {
   const failed = (detail: string): GasPrepResult => ({
     ready: false,
@@ -154,7 +155,7 @@ export async function topUpFromGasWallet(
     await waitForReceipt(txHash);
     const balance = await publicClient.getBalance({ address: user });
     return {
-      ready: balance >= BACKUP_NEED_CELO,
+      ready: balance >= needed,
       topped: true,
       txHash,
       balance,

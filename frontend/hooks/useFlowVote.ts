@@ -294,7 +294,7 @@ export function useFlowVote(address: Address) {
     assertOwner();
     if (chainRef.current !== FLOW_CHAIN) {
       await switchChain.mutateAsync({ chainId: FLOW_CHAIN });
-      // Give wagmi a moment to hand back a wallet client for Celo.
+    
       for (let i = 0; i < 10 && !walletRef.current; i++) await sleep(300);
     }
     assertOwner();
@@ -307,7 +307,6 @@ export function useFlowVote(address: Address) {
     return signer;
   }
 
-  /** Makes sure the wallet can pay the vote's network fee, using the faucet. */
   async function ensureFee(needed: bigint) {
     if (!client) throw new Error("Celo connection is unavailable.");
     let balance = await client.getBalance({ address });
@@ -318,7 +317,7 @@ export function useFlowVote(address: Address) {
       await authFetch("/api/gas/prepare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose: "vote" }),
+        body: JSON.stringify({ purpose: "vote", needed: needed.toString() }),
       });
     } catch {
       // Checked below by reading the balance.
@@ -416,7 +415,6 @@ export function useFlowVote(address: Address) {
     }
 
     if (receipt.status === "success") {
-      // A successful receipt alone doesn't prove this ballot was cast.
       let tx;
       try {
         tx = await client.getTransaction({ hash: receipt.transactionHash });
