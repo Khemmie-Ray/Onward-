@@ -53,6 +53,7 @@ contract UpgradeTest is Test {
     }
 
     function setUp() public {
+        if (block.chainid != 42220 || PROXY.code.length == 0) vm.skip(true);
         claims = IClaimsView(PROXY);
     }
 
