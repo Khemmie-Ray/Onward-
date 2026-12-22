@@ -19,6 +19,11 @@ import { awardPoints } from "@/lib/server/point";
 import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 import { evaluateQuests } from "@/lib/server/quest";
 import { markStreakDay } from "@/lib/streak-data";
+import {
+  FREE_ROUND_POINTS,
+  isListedPlayer,
+  playersOnchainEnabled,
+} from "@/lib/server/players";
 
 type SubmitBody = {
   round_id?: string;
@@ -27,7 +32,7 @@ type SubmitBody = {
 };
 
 const POINTS_PER_ROUND = {
-  free: 25,
+  free: FREE_ROUND_POINTS,
 } as const;
 
 export async function POST(request: Request) {
@@ -198,7 +203,7 @@ export async function POST(request: Request) {
     console.error("[submit] streak credit failed", err);
   }
 
-  await triggerReferralOnFirstActivity(user.id);
+  if (mode === "premium") await triggerReferralOnFirstActivity(user.id);
 
   if (grade.passed) {
     const userUpdate: { current_level: number; total_g_earned?: number } = {
@@ -218,8 +223,25 @@ export async function POST(request: Request) {
   }
 
   let pointsAwarded = 0;
+  let pointsHeld = 0;
   let newPointsBalance: number | null = null;
-  if (grade.passed && mode === "free") {
+
+  const holdPoints =
+    grade.passed &&
+    mode === "free" &&
+    isVerified &&
+    playersOnchainEnabled() &&
+    !(await isListedPlayer(user.id, user.wallet_address as Address));
+  if (holdPoints) {
+    const { error: holdErr } = await supabaseAdmin
+      .from("game_sessions")
+      .update({ points_held: true })
+      .eq("id", session.id);
+    if (holdErr) console.error("[submit] could not hold points", holdErr);
+    else pointsHeld = POINTS_PER_ROUND.free;
+  }
+
+  if (grade.passed && mode === "free" && pointsHeld === 0) {
     const pointsDelta = POINTS_PER_ROUND.free;
     try {
       const result = await awardPoints({
@@ -298,6 +320,7 @@ export async function POST(request: Request) {
     recall_percent: grade.recallPercent,
     reward_g_amount: rewardAmount,
     points_awarded: pointsAwarded,
+    points_held: pointsHeld,
     new_points_balance: newPointsBalance,
     level_before: levelBefore,
     level_after: levelAfter,
