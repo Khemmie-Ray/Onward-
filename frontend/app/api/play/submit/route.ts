@@ -4,11 +4,21 @@ import { requireCompletedProfile } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveRoundOnchain } from "@/lib/onchain/play";
 import { isVerifiedCached } from "@/lib/server/verification-cache";
-import { gradeRound, nextLevel, SCORING, type PlayMode } from "@/lib/scoring";
+import {
+  gradeRound,
+  maxScamsPossible,
+  nextLevel,
+  roundFlag,
+  ROUND_TIMING,
+  SCORING,
+  type PlayMode,
+  type RoundFlag,
+} from "@/lib/scoring";
 import { loadTier, type TierKey } from "@/lib/scam/difficulty";
 import { awardPoints } from "@/lib/server/point";
 import { triggerReferralOnFirstActivity } from "@/lib/referral/trigger";
 import { evaluateQuests } from "@/lib/server/quest";
+import { markStreakDay } from "@/lib/streak-data";
 
 type SubmitBody = {
   round_id?: string;
@@ -110,6 +120,38 @@ export async function POST(request: Request) {
   const appearedScams = correctWhacks + missedScams;
 
   const tier = await loadTier((session.difficulty as TierKey) ?? "easy");
+
+  const roundSeconds = Math.min(
+    Number(session.total_seconds) || ROUND_TIMING.browserRoundSeconds,
+    ROUND_TIMING.browserRoundSeconds,
+  );
+  const flag = roundFlag({
+    beganAt: session.began_at ?? session.started_at,
+    submittedAt: Date.now(),
+    roundSeconds,
+    correctWhacks,
+    maxScams: maxScamsPossible({
+      roundSeconds,
+      baseSpawnDelayMs: tier.baseSpawnDelay,
+      listLength: items.length,
+      scamsInList: items.filter((i) => i.is_scam).length,
+    }),
+  });
+  if (flag) {
+    return finishFlaggedRound({
+      sessionId: session.id,
+      userId: user.id,
+      wallet: user.wallet_address as Address,
+      mode,
+      isVerified,
+      level: user.current_level,
+      flag,
+      correctWhacks,
+      wrongWhacks,
+      missedScams,
+    });
+  }
+
   const grade = gradeRound({
     mode,
     correctWhacks,
@@ -148,6 +190,12 @@ export async function POST(request: Request) {
       { error: "Could not save your round. Please try again." },
       { status: 500 },
     );
+  }
+
+  try {
+    await markStreakDay(user.id);
+  } catch (err) {
+    console.error("[submit] streak credit failed", err);
   }
 
   await triggerReferralOnFirstActivity(user.id);
@@ -192,7 +240,6 @@ export async function POST(request: Request) {
     }
   }
 
- 
   after(() => evaluateQuests(user.id));
 
   let onchain = {
@@ -256,5 +303,105 @@ export async function POST(request: Request) {
     level_after: levelAfter,
     threshold: grade.threshold,
     onchain,
+  });
+}
+
+async function finishFlaggedRound(args: {
+  sessionId: string;
+  userId: string;
+  wallet: Address;
+  mode: PlayMode;
+  isVerified: boolean;
+  level: number;
+  flag: RoundFlag;
+  correctWhacks: number;
+  wrongWhacks: number;
+  missedScams: number;
+}) {
+  console.warn("[submit] round flagged", {
+    round_id: args.sessionId,
+    user_id: args.userId,
+    reason: args.flag,
+    correct_whacks: args.correctWhacks,
+  });
+
+  const { error } = await supabaseAdmin
+    .from("game_sessions")
+    .update({
+      status: "flagged",
+      flag_reason: args.flag,
+      completed_at: new Date().toISOString(),
+      score: 0,
+      correct_whacks: args.correctWhacks,
+      wrong_whacks: args.wrongWhacks,
+      missed_scams: args.missedScams,
+      appeared_scams: args.correctWhacks + args.missedScams,
+      passed: false,
+      reward_g_amount: 0,
+      level_after: args.level,
+    })
+    .eq("id", args.sessionId)
+    .eq("status", "active");
+
+  if (error) {
+    console.error("[submit] flagged round update failed", error);
+    return NextResponse.json(
+      { error: "Could not save your round. Please try again." },
+      { status: 500 },
+    );
+  }
+
+  let stakeResolveTxHash: string | null = null;
+  let onchainError: string | null = null;
+  if (args.mode === "premium") {
+    try {
+      const r = await resolveRoundOnchain({
+        userWallet: args.wallet,
+        roundId: args.sessionId,
+        mode: "premium",
+        passed: false,
+        rewardAmountG: 0,
+        isVerified: args.isVerified,
+        levelBefore: args.level,
+        levelAfter: args.level,
+      });
+      stakeResolveTxHash = r.stakeResolveTxHash;
+      await supabaseAdmin
+        .from("game_sessions")
+        .update({ stake_resolve_tx_hash: r.stakeResolveTxHash })
+        .eq("id", args.sessionId);
+    } catch (err) {
+      console.error("[submit] flagged stake resolve failed", err);
+      onchainError =
+        err instanceof Error ? err.message : "Unknown onchain error";
+    }
+  }
+
+  return NextResponse.json({
+    mode: args.mode,
+    passed: false,
+    flagged: true,
+    score: 0,
+    correct_whacks: args.correctWhacks,
+    wrong_whacks: args.wrongWhacks,
+    missed_scams: args.missedScams,
+    total_scams: args.correctWhacks + args.missedScams,
+    precision_percent: 0,
+    recall_percent: 0,
+    reward_g_amount: 0,
+    points_awarded: 0,
+    new_points_balance: null,
+    level_before: args.level,
+    level_after: args.level,
+    threshold: null,
+    onchain: {
+      rewardTxHash: null,
+      stakeResolveTxHash,
+      levelBadgeTxHash: null,
+      levelBadgeTokenId: null,
+      wasPaidDirect: false,
+      wasAccrued: false,
+      onchainError,
+    },
   });
 }
