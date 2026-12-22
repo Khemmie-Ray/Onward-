@@ -2,6 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { WhackResult } from "./type";
+import { ClaimRoundPoints } from "./ClaimRoundPoints";
 import type { PlayMode } from "@/lib/scoring";
 
 export function EndRoundModal({
@@ -10,6 +11,7 @@ export function EndRoundModal({
   familyLabel,
   rewardAmount,
   pointsAwarded,
+  pointsHeld = 0,
   txPending,
   txHash,
   error = null,
@@ -22,9 +24,9 @@ export function EndRoundModal({
   familyLabel: string;
   rewardAmount: number;
   pointsAwarded: number;
+  pointsHeld?: number;
   txPending: boolean;
   txHash: string | null;
-  /** Scoring failed. Replaces the "Scoring…" state. */
   error?: string | null;
   onSeeMissed: () => void;
   onPlayAgain: () => void;
@@ -40,7 +42,9 @@ export function EndRoundModal({
       : didPass
         ? pointsAwarded > 0
           ? `Round passed · +${pointsAwarded} pts`
-          : "Round passed"
+          : pointsHeld > 0
+            ? `Round passed · +${pointsHeld} pts waiting`
+            : "Round passed"
         : "Not passed yet";
 
   const title = failed
@@ -85,6 +89,8 @@ export function EndRoundModal({
         />
         <StatTile value={result.missedScams} label="escaped" tone="aubergine" />
       </div>
+
+      {didPass && pointsHeld > 0 && <ClaimRoundPoints className="mt-3" />}
 
       {didPass && rewardAmount > 0 && (
         <div className="mt-3 flex items-center justify-between rounded-xl bg-mustard/10 px-3 py-2 text-[12px]">
