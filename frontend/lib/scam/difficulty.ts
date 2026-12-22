@@ -37,7 +37,7 @@ export async function lifetimePlayCount(userId: string): Promise<number> {
     .from("game_sessions")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
-    .in("status", ["active", "submitted", "expired"]);
+    .in("status", ["active", "submitted", "expired", "flagged"]);
   return count ?? 0;
 }
 

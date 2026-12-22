@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id)
     .eq("mode", "premium")
-    .in("status", ["active", "submitted", "expired"])
+    .in("status", ["active", "submitted", "expired", "flagged"])
     .gte("started_at", todayStart.toISOString());
 
   if (countErr) {
