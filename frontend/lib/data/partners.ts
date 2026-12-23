@@ -22,6 +22,12 @@ export type PartnerReferralStatus =
   | "verified"
   | "not_verified";
 
+export type PartnerWelcome =
+  | { state: "claimed"; at: string }
+  | { state: "open"; at: string }
+  | { state: "missed"; at: string }
+  | { state: "none"; at: null };
+
 export type PartnerReferral = {
   name: string;
   wallet: string;
@@ -33,6 +39,7 @@ export type PartnerReferral = {
   voteHistory: FlowVoteHistory | null;
   active: boolean | null;
   qualified: boolean | null;
+  welcome: PartnerWelcome;
 };
 
 export type PartnerMissedReferral = {
@@ -93,6 +100,7 @@ export async function loadPartnerByToken(
 
   const activity = await loadActivity(partner.user_id);
   const rules = await loadQualifiedRules(partner.user_id);
+  const welcomes = await loadWelcomes((rows ?? []).map((r) => r.user_id));
 
   // Only verified people can vote, so only their ballots are read.
   const verifiedWallets = (rows ?? [])
@@ -117,7 +125,7 @@ export async function loadPartnerByToken(
         ? "verified"
         : "not_verified";
     const active = activity ? (activity.get(r.user_id) ?? false) : null;
-    // Onward's own record first, then the GoodID event on Celo.
+   
     const verifiedAt =
       status === "not_verified"
         ? null
@@ -141,6 +149,7 @@ export async function loadPartnerByToken(
           : null,
       active,
       qualified: isQualified(rules?.get(r.user_id), rules),
+      welcome: welcomes.get(r.user_id) ?? { state: "none", at: null },
     };
   });
 
@@ -192,6 +201,39 @@ async function loadActivity(
   );
 }
 
+const WELCOME_TRACKED_FROM = "2026-12-23T00:00:00Z";
+
+async function loadWelcomes(
+  userIds: string[],
+): Promise<Map<string, PartnerWelcome>> {
+  const out = new Map<string, PartnerWelcome>();
+  const now = Date.now();
+  for (let i = 0; i < userIds.length; i += 200) {
+    const { data, error } = await supabaseAdmin
+      .from("welcome_rewards")
+      .select("user_id, status, expires_at, claimed_at")
+      .in("user_id", userIds.slice(i, i + 200))
+      .gte("offered_at", WELCOME_TRACKED_FROM);
+    if (error) {
+      console.error("[partners] welcome read failed", error.message);
+      return out;
+    }
+    for (const w of data ?? []) {
+      if (w.status === "claimed") {
+        out.set(w.user_id, {
+          state: "claimed",
+          at: w.claimed_at ?? w.expires_at,
+        });
+      } else if (w.status === "offered" && Date.parse(w.expires_at) > now) {
+        out.set(w.user_id, { state: "open", at: w.expires_at });
+      } else {
+        out.set(w.user_id, { state: "missed", at: w.expires_at });
+      }
+    }
+  }
+  return out;
+}
+
 type QualifiedRow = {
   user_id: string;
   rewarded: boolean;
@@ -215,7 +257,6 @@ async function loadQualifiedRules(
   return new Map(rows.map((q) => [q.user_id, q]));
 }
 
-/** Same rule as referral points, plus everyone who already qualified. */
 function isQualified(
   row: QualifiedRow | undefined,
   rules: Map<string, QualifiedRow> | null,
