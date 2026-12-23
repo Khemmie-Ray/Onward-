@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Copy,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import type {
   FlowVoteHistory,
@@ -16,6 +18,7 @@ import type {
   PartnerReferral,
   PartnerReferralStatus,
   PartnerStats,
+  PartnerWelcome,
 } from "@/lib/data/partners";
 import { SEASON_LABEL, SEASON_START } from "@/lib/season";
 
@@ -110,6 +113,50 @@ const STATUS: Record<
   },
 };
 
+/** Name, or any part of the wallet. A full pasted address is matched against
+ *  the start and end of the shortened one, so full wallets never reach the page. */
+function matchesSearch(r: PartnerReferral, raw: string): boolean {
+  const q = raw.trim().toLowerCase();
+  if (!q) return true;
+  if (r.name.toLowerCase().includes(q)) return true;
+  const short = r.wallet.toLowerCase();
+  const [start, end = ""] = short.split("…");
+  if (/^0x[0-9a-f]{40}$/.test(q)) return q.startsWith(start) && q.endsWith(end);
+  return short.includes(q) || start.includes(q) || end.includes(q);
+}
+
+/** The UTC day someone joined, as YYYY-MM-DD. */
+const dayOf = (iso: string) => iso.slice(0, 10);
+
+const fmtDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+type DayStats = {
+  joined: number;
+  verified: number;
+  qualified: number;
+  welcome: number;
+};
+
+const dayLine = (s: DayStats) =>
+  `${s.joined} joined · ${s.verified} verified · ${s.qualified} qualified` +
+  (s.welcome > 0 ? ` · ${s.welcome} claimed welcome` : "");
+
+const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+
 const fmtDate = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleDateString("en-GB", {
@@ -125,6 +172,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
   const [refreshing, startRefresh] = useTransition();
   const [scope, setScope] = useState<Scope>("season");
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
 
   const { partner, referrals, missed, checkedAt, votesEnabled, epochs } = stats;
@@ -158,7 +206,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     };
   }, [scoped, checkedAt]);
 
-  const rows = useMemo(() => {
+  const filtered = useMemo(() => {
     if (filter === "qualified")
       return scoped.filter((r) => r.qualified === true);
     if (filter === "needs_activity") return scoped.filter(needsActivity);
@@ -170,6 +218,31 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     if (filter === "not_voting") return scoped.filter(needsVote);
     return scoped;
   }, [scoped, filter]);
+
+  const rows = useMemo(
+    () => filtered.filter((r) => matchesSearch(r, query)),
+    [filtered, query],
+  );
+
+  // Per-day counts for the rows that match, so each date heading adds up.
+  const byDay = useMemo(() => {
+    const map = new Map<string, DayStats>();
+    for (const r of rows) {
+      const key = dayOf(r.joinedAt);
+      const s = map.get(key) ?? {
+        joined: 0,
+        verified: 0,
+        qualified: 0,
+        welcome: 0,
+      };
+      s.joined += 1;
+      if (r.status !== "not_verified") s.verified += 1;
+      if (r.qualified === true) s.qualified += 1;
+      if (r.welcome.state === "claimed") s.welcome += 1;
+      map.set(key, s);
+    }
+    return map;
+  }, [rows]);
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
@@ -283,8 +356,8 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
               Referrals
             </h2>
             <p className="mt-1 text-[12px] text-fg-soft">
-              Newest first. Verification is re-checked on GoodID when this page
-              loads.
+              Newest first, grouped by the day they joined. Verification is
+              re-checked on GoodID when this page loads.
             </p>
           </div>
           <button
@@ -298,7 +371,39 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
           </button>
         </div>
 
-        <div className="mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-3xl bg-canvas-warm p-1">
+        <label className="relative mt-4 flex w-full items-center md:max-w-sm">
+          <span className="sr-only">Search by name or wallet</span>
+          <Search
+            size={15}
+            strokeWidth={2.4}
+            className="pointer-events-none absolute left-3.5 text-fg-dim"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
+            placeholder="Search by name or wallet"
+            className="w-full rounded-full border-2 border-indigo/10 bg-white py-2 pl-10 pr-10 text-[13px] text-indigo placeholder:text-fg-dim focus:border-indigo/30 focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                setPage(0);
+              }}
+              className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-full text-fg-soft transition hover:bg-canvas-warm hover:text-indigo focus-visible:outline-2 focus-visible:outline-indigo"
+            >
+              <X size={14} strokeWidth={2.6} />
+            </button>
+          )}
+        </label>
+
+        <div className="mt-3 inline-flex max-w-full flex-wrap gap-1 rounded-3xl bg-canvas-warm p-1">
           {filters.map((f) => (
             <button
               key={f.key}
@@ -324,42 +429,62 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
               ? scope === "season"
                 ? "Nobody has joined with this referral link this season yet."
                 : "Nobody has joined with this referral link yet."
-              : "No referrals match this filter."}
+              : query.trim()
+                ? "No referrals match your search."
+                : "No referrals match this filter."}
           </p>
         ) : (
           <>
             <ul className="mt-4 flex flex-col gap-2 md:hidden">
-              {visible.map((r) => (
-                <li
-                  key={`${r.wallet}-${r.joinedAt}`}
-                  className="rounded-2xl bg-paper p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-[13.5px] font-bold text-indigo">
-                        {r.name}
-                      </p>
-                      <p className="font-mono text-[11px] text-fg-dim">
-                        {r.wallet}
-                      </p>
-                      {beforePartnership(r) && <EarlierTag />}
-                    </div>
-                    <StatusPill status={r.status} />
-                  </div>
-                  <QualifiedPill r={r} />
-                  {votesEnabled && <VotePill vote={r.vote} />}
-                  {votesEnabled && historyText(r.voteHistory, epochs) && (
-                    <p className="mt-1 text-[11px] text-fg-soft">
-                      {historyText(r.voteHistory, epochs)}
+              {visible.flatMap((r, i) => {
+                const day = dayOf(r.joinedAt);
+                const first = i === 0 || dayOf(visible[i - 1].joinedAt) !== day;
+                const heading = first ? (
+                  <li key={`day-${day}`} className="mt-2 px-1 first:mt-0">
+                    <p className="text-[12.5px] font-bold text-indigo">
+                      {fmtDay(day)}
                     </p>
-                  )}
-                  <dl className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
-                    <Field label="Joined">{fmtDate(r.joinedAt)}</Field>
-                    <Field label="Verified">{fmtDate(r.verifiedAt)}</Field>
-                    <Field label="Last active">{fmtDate(r.lastActiveAt)}</Field>
-                  </dl>
-                </li>
-              ))}
+                    <p className="text-[11.5px] text-fg-soft">
+                      {dayLine(byDay.get(day)!)}
+                    </p>
+                  </li>
+                ) : null;
+                const card = (
+                  <li
+                    key={`${r.wallet}-${r.joinedAt}`}
+                    className="rounded-2xl bg-paper p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-[13.5px] font-bold text-indigo">
+                          {r.name}
+                        </p>
+                        <p className="font-mono text-[11px] text-fg-dim">
+                          {r.wallet}
+                        </p>
+                        {beforePartnership(r) && <EarlierTag />}
+                      </div>
+                      <StatusPill status={r.status} />
+                    </div>
+                    <QualifiedPill r={r} />
+                    <WelcomePill welcome={r.welcome} />
+                    {votesEnabled && <VotePill vote={r.vote} />}
+                    {votesEnabled && historyText(r.voteHistory, epochs) && (
+                      <p className="mt-1 text-[11px] text-fg-soft">
+                        {historyText(r.voteHistory, epochs)}
+                      </p>
+                    )}
+                    <dl className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+                      <Field label="Joined">{fmtDate(r.joinedAt)}</Field>
+                      <Field label="Verified">{fmtDate(r.verifiedAt)}</Field>
+                      <Field label="Last active">
+                        {fmtDate(r.lastActiveAt)}
+                      </Field>
+                    </dl>
+                  </li>
+                );
+                return heading ? [heading, card] : [card];
+              })}
             </ul>
             <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full text-left text-[12.5px]">
@@ -369,6 +494,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
                     <th className="py-2 pr-4 font-semibold">Wallet</th>
                     <th className="py-2 pr-4 font-semibold">Joined</th>
                     <th className="py-2 pr-4 font-semibold">Status</th>
+                    <th className="py-2 pr-4 font-semibold">Welcome reward</th>
                     {votesEnabled && (
                       <th className="py-2 pr-4 font-semibold">
                         Flow State vote
@@ -379,15 +505,37 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r) => (
-                    <Row
-                      key={`${r.wallet}-${r.joinedAt}`}
-                      r={r}
-                      earlier={beforePartnership(r)}
-                      showVote={votesEnabled}
-                      epochs={epochs}
-                    />
-                  ))}
+                  {visible.flatMap((r, i) => {
+                    const day = dayOf(r.joinedAt);
+                    const first =
+                      i === 0 || dayOf(visible[i - 1].joinedAt) !== day;
+                    const row = (
+                      <Row
+                        key={`${r.wallet}-${r.joinedAt}`}
+                        r={r}
+                        earlier={beforePartnership(r)}
+                        showVote={votesEnabled}
+                        epochs={epochs}
+                      />
+                    );
+                    if (!first) return [row];
+                    return [
+                      <tr key={`day-${day}`} className="bg-canvas-warm/60">
+                        <td
+                          colSpan={votesEnabled ? 8 : 7}
+                          className="rounded-lg px-3 py-2 text-[12px]"
+                        >
+                          <span className="font-bold text-indigo">
+                            {fmtDay(day)}
+                          </span>
+                          <span className="ml-2 text-fg-soft">
+                            {dayLine(byDay.get(day)!)}
+                          </span>
+                        </td>
+                      </tr>,
+                      row,
+                    ];
+                  })}
                 </tbody>
               </table>
             </div>
@@ -430,15 +578,17 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
         &quot;Qualified&quot; means the person is verified and has claimed
         something from their own wallet, such as a lesson badge, their game
         points or their welcome reward. These are the referrals that count, the
-        same rule Onward uses for referral points. People who qualified before
-        this rule began on 22 December keep their status. Use the &quot;Needs to
-        claim&quot; filter to see who has done a lesson or game but not claimed
-        yet. &quot;Verified on Onward&quot; means they completed GoodID
-        verification after joining Onward. &quot;Already verified&quot; means
-        their wallet was verified before they joined, for example through
-        GoodWallet. Use the &quot;Needs a lesson or game&quot; filter to see who
-        to nudge. &quot;Joined before partnership&quot; marks accounts created
-        before you became a partner.
+        same rule Onward uses for referral points. Everyone who qualified before
+        this rule began keeps their status. Use the &quot;Needs to claim&quot;
+        filter to see who has done a lesson or game but not claimed yet.
+        &quot;Verified on Onward&quot; means they completed GoodID verification
+        after joining Onward. &quot;Already verified&quot; means their wallet
+        was verified before they joined, for example through GoodWallet. Use the
+        &quot;Needs a lesson or game&quot; filter to see who to nudge.
+        &quot;Joined before partnership&quot; marks accounts created before you
+        became a partner. &quot;Welcome reward&quot; shows whether people
+        offered the G$ welcome reward from 23 December claimed it within their
+        24 hours.
         {votesEnabled && (
           <>
             {" "}
@@ -602,6 +752,53 @@ function QualifiedPill({ r }: { r: PartnerReferral }) {
   );
 }
 
+const WELCOME_PILL: Record<
+  Exclude<PartnerWelcome["state"], "none">,
+  { label: string; className: string; prefix: string }
+> = {
+  claimed: {
+    label: "Claimed",
+    className: "bg-forest-tint text-forest",
+    prefix: "",
+  },
+  open: {
+    label: "Open",
+    className: "bg-mustard-tint text-indigo",
+    prefix: "Closes ",
+  },
+  missed: {
+    label: "Missed",
+    className: "bg-canvas-warm text-fg-soft",
+    prefix: "Closed ",
+  },
+};
+
+/** Welcome reward state, with when it was claimed or when it closes. */
+function WelcomePill({
+  welcome,
+  inline = false,
+}: {
+  welcome: PartnerWelcome;
+  inline?: boolean;
+}) {
+  if (welcome.state === "none")
+    return inline ? <span className="text-fg-dim">-</span> : null;
+  const w = WELCOME_PILL[welcome.state];
+  return (
+    <div className={inline ? "" : "mt-2"}>
+      <span
+        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${w.className}`}
+      >
+        {inline ? w.label : `Welcome reward: ${w.label}`}
+      </span>
+      <p className="mt-1 whitespace-nowrap text-[11px] text-fg-soft">
+        {w.prefix}
+        {fmtTime(welcome.at)} UTC
+      </p>
+    </div>
+  );
+}
+
 function EarlierTag() {
   return (
     <p className="mt-1 inline-flex rounded-full bg-canvas-warm px-2 py-0.5 text-[10.5px] font-bold text-fg-soft">
@@ -658,6 +855,9 @@ function Row({
       <td className="py-2.5 pr-4">
         <StatusPill status={r.status} />
         <QualifiedPill r={r} />
+      </td>
+      <td className="py-2.5 pr-4">
+        <WelcomePill welcome={r.welcome} inline />
       </td>
       {showVote && (
         <td className="py-2.5 pr-4">
