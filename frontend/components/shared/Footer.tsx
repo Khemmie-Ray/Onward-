@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { TELEGRAM_URL } from "@/constants/links";
 
 const SOCIALS = {
-  telegram: "https://t.me/+bvmEsa1suBcyZDU0",
+  telegram: TELEGRAM_URL,
   twitter: "https://x.com/onwardlearn",
 };
 
