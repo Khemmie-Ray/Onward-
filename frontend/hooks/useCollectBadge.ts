@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { NO_FEE_MESSAGE, TELEGRAM_URL } from "@/constants/links";
 import {
   BADGES_TARGET,
   NoGasError,
@@ -36,24 +37,6 @@ export function useCollectBadge() {
     [authFetch],
   );
 
-  const fallback = useCallback(
-    async (slug: string, txHash: string | null): Promise<CollectResult> => {
-      const { res, data } = await post("/api/badges/fallback", {
-        slug,
-        tx_hash: txHash,
-      });
-      return res.ok
-        ? { ok: true, txHash: (data.tx_hash as string | null) ?? null }
-        : {
-            ok: false,
-            error:
-              (data.error as string) ??
-              "Your badge couldn't be minted just now.",
-          };
-    },
-    [post],
-  );
-
   const collect = useCallback(
     async (slug: string): Promise<CollectResult> => {
       setCollecting(slug);
@@ -85,16 +68,10 @@ export function useCollectBadge() {
               error: "You cancelled. Tap Collect when you're ready.",
             };
           }
-          if (err instanceof NoGasError) {
-            const fb = await fallback(slug, null);
-            return fb.ok
-              ? fb
-              : {
-                  ok: false,
-                  error:
-                    "We couldn't cover the network fee right now. Try again later.",
-                };
-          }
+          // The learner always mints from their own wallet, so it counts as
+          // theirs. If we can't cover the fee, they keep the badge to collect.
+          if (err instanceof NoGasError)
+            return { ok: false, error: NO_FEE_MESSAGE };
           return {
             ok: false,
             error: "Your wallet couldn't send it. Tap Collect to try again.",
@@ -114,7 +91,11 @@ export function useCollectBadge() {
           return { ok: true, txHash: hash };
         return mined
           ? { ok: false, error: "Try again in a moment." }
-          : await fallback(slug, hash);
+          : {
+              ok: false,
+              error:
+                "Your badge didn't go through. Tap Collect to try again. Your points are still waiting.",
+            };
       } catch {
         return { ok: false, error: "Something went wrong. Try again." };
       } finally {
@@ -123,7 +104,7 @@ export function useCollectBadge() {
         void queryClient.invalidateQueries({ queryKey: ["points"] });
       }
     },
-    [post, tx, authFetch, fallback, queryClient],
+    [post, tx, authFetch, queryClient],
   );
 
   return { collect, collecting };

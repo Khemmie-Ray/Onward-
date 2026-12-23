@@ -1,5 +1,6 @@
 import type { Address, Hex } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { isVerifiedCached } from "@/lib/server/verification-cache";
 import {
   earnedBadge,
   mintModuleBadge,
@@ -233,7 +234,9 @@ export async function confirmBadge(
   }
   const toBadges =
     receipt.to?.toLowerCase() === CONTRACT_ADDRESSES.onwardBadges.toLowerCase();
-  if (receipt.status !== "success" || !toBadges) {
+ 
+  const fromUser = receipt.from.toLowerCase() === wallet.toLowerCase();
+  if (receipt.status !== "success" || !toBadges || !fromUser) {
     return {
       ok: false,
       status: 409,
@@ -267,6 +270,14 @@ export async function fallbackMintBadge(
       ok: false,
       status: 404,
       error: "Finish this lesson first to earn its badge.",
+    };
+ 
+  if (await isVerifiedCached(userId, wallet))
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Collect this badge from your wallet so it counts as yours. Your points are still waiting.",
     };
   try {
     const result = await mintModuleBadge({
