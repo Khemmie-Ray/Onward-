@@ -14,16 +14,14 @@ import type { GasPrepResult } from "@/lib/onchain/faucet";
 const KEY = process.env.ONWARD_GAS_WALLET_KEY as Hex | undefined;
 const RPC = process.env.CELO_RPC_URL ?? "https://forno.celo.org";
 
-const BACKUP_TOPUP_CELO = parseEther("0.2");
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const ONE_PER_MS = 7 * DAY_MS;
-const WINDOW_MS = 30 * DAY_MS;
-const MAX_IN_WINDOW = 2;
-const LIFETIME_MAX = parseEther("1");
+const TOPUP_TARGET_CELO = parseEther("0.3");
 const DAILY_BUDGET = parseEther("3");
+export const GAS_WALLET_LOW_CELO = parseEther("20");
 const GAS_PER_TX = parseEther("0.1");
 const MOVED_OUT_MARGIN = parseEther("0.02");
+
+export const topUpAmount = (balance: bigint) =>
+  balance >= TOPUP_TARGET_CELO ? 0n : TOPUP_TARGET_CELO - balance;
 
 export const backupGasEnabled = () => Boolean(KEY);
 
@@ -39,12 +37,6 @@ type BackupDecision =
   | { allowed: true; nonce: number }
   | { allowed: false; reason: string; movedOut?: boolean };
 
-const sent = (r: TopupHistoryRow) => {
-  const before = BigInt(r.balance_before ?? "0");
-  const after = BigInt(r.balance_after ?? "0");
-  return after > before ? after - before : 0n;
-};
-
 export async function decideBackup(args: {
   wallet: Address;
   balance: bigint;
@@ -53,7 +45,6 @@ export async function decideBackup(args: {
   todaySent: bigint;
 }): Promise<BackupDecision> {
   const { wallet, balance, needed, history, todaySent } = args;
-  const now = Date.now();
 
   if (history.some((r) => r.detail?.startsWith("refused: moved out"))) {
     return {
@@ -71,20 +62,12 @@ export async function decideBackup(args: {
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
   const last = topped[0];
-  if (last && now - Date.parse(last.created_at) < ONE_PER_MS) {
-    return { allowed: false, reason: "weekly limit (1 top-up every 7 days)" };
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  if (last && Date.parse(last.created_at) >= midnight.getTime()) {
+    return { allowed: false, reason: "daily limit (1 top-up a day)" };
   }
-  const inWindow = topped.filter(
-    (r) => now - Date.parse(r.created_at) < WINDOW_MS,
-  );
-  if (inWindow.length >= MAX_IN_WINDOW) {
-    return { allowed: false, reason: "monthly limit (2 top-ups in 30 days)" };
-  }
-  const lifetime = topped.reduce((s, r) => s + sent(r), 0n);
-  if (lifetime + BACKUP_TOPUP_CELO > LIFETIME_MAX) {
-    return { allowed: false, reason: "lifetime limit (1 CELO) reached" };
-  }
-  if (todaySent + BACKUP_TOPUP_CELO > DAILY_BUDGET) {
+  if (todaySent + topUpAmount(balance) > DAILY_BUDGET) {
     console.warn("[gas-wallet] daily budget reached", {
       todaySent: todaySent.toString(),
     });
@@ -110,6 +93,16 @@ export async function decideBackup(args: {
   }
 
   return { allowed: true, nonce };
+}
+
+export async function gasWalletStatus(): Promise<{
+  address: Address;
+  balance: bigint;
+} | null> {
+  if (!KEY) return null;
+  const address = privateKeyToAccount(KEY).address;
+  const balance = await publicClient.getBalance({ address });
+  return { address, balance };
 }
 
 const inFlight = new Set<string>();
@@ -138,8 +131,15 @@ export async function topUpFromGasWallet(
 
   try {
     const account = privateKeyToAccount(KEY);
+    const amount = topUpAmount(balanceBefore);
+    if (amount === 0n) return failed("refused: wallet already at the target");
     const own = await publicClient.getBalance({ address: account.address });
-    if (own < BACKUP_TOPUP_CELO + parseEther("0.01")) {
+    if (own < GAS_WALLET_LOW_CELO) {
+      console.warn("[gas-wallet] below the low mark", {
+        balance: own.toString(),
+      });
+    }
+    if (own < amount + parseEther("0.01")) {
       console.error("[gas-wallet] Onward's gas wallet is low", account.address);
       return failed("refused: Onward's gas wallet is low");
     }
@@ -150,7 +150,7 @@ export async function topUpFromGasWallet(
     });
     const txHash = await client.sendTransaction({
       to: user,
-      value: BACKUP_TOPUP_CELO,
+      value: amount,
     });
     await waitForReceipt(txHash);
     const balance = await publicClient.getBalance({ address: user });
