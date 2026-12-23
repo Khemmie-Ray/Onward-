@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { NO_FEE_MESSAGE, TELEGRAM_URL } from "@/constants/links";
 import {
   NoGasError,
   confirmUntilDone,
@@ -67,23 +68,6 @@ export function useClaim() {
     [status],
   );
 
-  const fallback = useCallback(
-    async (rowId: string, txHash: string) => {
-      const res = await authFetch("/api/claims/fallback", {
-        method: "POST",
-        body: JSON.stringify({ claim_row_id: rowId, tx_hash: txHash }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        tx_hash?: string | null;
-        g_amount?: number;
-        error?: string;
-      };
-      return res.ok && data.ok ? data : { error: data.error };
-    },
-    [authFetch],
-  );
-
   const claim = useCallback(
     async (tier: ClaimTier): Promise<boolean> => {
       if (claiming) return false;
@@ -107,6 +91,14 @@ export function useClaim() {
           {
             id: toastId,
             description: undefined,
+            action:
+              message === NO_FEE_MESSAGE
+                ? {
+                    label: "Telegram",
+                    onClick: () =>
+                      window.open(TELEGRAM_URL, "_blank", "noreferrer"),
+                  }
+                : undefined,
           },
         );
         void refresh();
@@ -150,11 +142,7 @@ export function useClaim() {
               "You cancelled the claim. It's saved: tap Finish claim to send it from your wallet.",
             );
           }
-          if (err instanceof NoGasError) {
-            return failed(
-              "We couldn't cover the network fee right now. Your points are safe. Try again later.",
-            );
-          }
+          if (err instanceof NoGasError) return failed(NO_FEE_MESSAGE);
           return failed(
             "Your wallet couldn't send the claim. Tap Claim to try again. Your points are safe.",
           );
@@ -181,11 +169,12 @@ export function useClaim() {
           await refresh();
           return true;
         }
+        // The claim is always finished from the user's own wallet, so it
+        // counts as theirs. A failed send stays open to try again.
         if (!mined) {
-          const fb = await fallback(voucher.claim_row_id, hash);
-          return "error" in fb
-            ? failed(fb.error)
-            : done(fb.tx_hash, fb.g_amount ?? tier);
+          return failed(
+            "Your claim didn't go through. It's saved, so tap Finish claim to send it again. Your points are safe.",
+          );
         }
         return failed(
           typeof confirm.data.error === "string"
@@ -198,7 +187,7 @@ export function useClaim() {
         setClaiming(false);
       }
     },
-    [authFetch, claiming, refresh, tx, fallback],
+    [authFetch, claiming, refresh, tx],
   );
 
   return {

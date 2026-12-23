@@ -1,5 +1,6 @@
 import type { Address, Hex } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { isVerifiedCached } from "@/lib/server/verification-cache";
 import { awardPoints } from "@/lib/server/point";
 import {
   SentButUnconfirmedError,
@@ -133,7 +134,7 @@ export async function sweepExpiredVouchers(userId?: string) {
       if (row.mode === "user" && row.voucher_deadline) {
         if (Date.parse(row.voucher_deadline) > now - EXPIRY_GRACE_MS) continue;
       }
-    
+
       const signerSent = row.mode === "signer";
       if (
         signerSent &&
@@ -376,12 +377,23 @@ export async function confirmUserClaim(
   rowId: string,
   txHash: Hex,
 ): Promise<
-  { ok: true; state: "confirmed" | "pending"; g_amount: number } | Fail
+  | {
+      ok: true;
+      state: "confirmed" | "pending";
+      g_amount: number;
+      by_user: boolean;
+    }
+  | Fail
 > {
   const row = await loadOwnRow(userId, rowId);
   if (!row) return { ok: false, status: 404, error: "Claim not found" };
   if (row.status === "confirmed")
-    return { ok: true, state: "confirmed", g_amount: row.g_amount };
+    return {
+      ok: true,
+      state: "confirmed",
+      g_amount: row.g_amount,
+      by_user: row.mode !== "signer",
+    };
   if (row.status === "failed")
     return {
       ok: false,
@@ -398,7 +410,12 @@ export async function confirmUserClaim(
 
   if (check === "confirmed") {
     await markConfirmed(row, txHash);
-    return { ok: true, state: "confirmed", g_amount: row.g_amount };
+    return {
+      ok: true,
+      state: "confirmed",
+      g_amount: row.g_amount,
+      by_user: true,
+    };
   }
   if (check === "pending") {
     await supabaseAdmin
@@ -406,7 +423,12 @@ export async function confirmUserClaim(
       .update({ status: "submitted", tx_hash: txHash })
       .eq("id", row.id)
       .eq("status", "pending");
-    return { ok: true, state: "pending", g_amount: row.g_amount };
+    return {
+      ok: true,
+      state: "pending",
+      g_amount: row.g_amount,
+      by_user: false,
+    };
   }
 
   return {
@@ -434,6 +456,14 @@ export async function fallbackToSigner(
       ok: false,
       status: 409,
       error: "This claim was already closed. Your points were returned.",
+    };
+ 
+  if (await isVerifiedCached(userId, wallet))
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Tap Finish claim to send it from your wallet. Your points are safe.",
     };
 
   await supabaseAdmin
