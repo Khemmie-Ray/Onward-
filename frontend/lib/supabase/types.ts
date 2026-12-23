@@ -1,4 +1,3 @@
-// frontend/lib/supabase/types.ts
 export type FlipCardContent = {
   front: string;
   hint: string;
@@ -1021,6 +1020,14 @@ export type Database = {
           lessons: number;
           legacy_lessons: number;
           rounds: number;
+        }[];
+      };
+      partner_referral_qualified: {
+        Args: { p_partner: string };
+        Returns: {
+          user_id: string;
+          rewarded: boolean;
+          kept: boolean;
         }[];
       };
       admin_partner_overview: {
