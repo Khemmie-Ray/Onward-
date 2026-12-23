@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
+import { NO_FEE_MESSAGE } from "@/constants/links";
 import {
   NoGasError,
   confirmUntilDone,
@@ -53,11 +54,7 @@ export function useJoinPlayers() {
             error: "You cancelled. Tap Claim when you're ready.",
           };
         if (err instanceof NoGasError)
-          return {
-            ok: false,
-            error:
-              "We couldn't cover the network fee right now. Your points are saved, so try again later.",
-          };
+          return { ok: false, error: NO_FEE_MESSAGE };
         return {
           ok: false,
           error: "Your wallet couldn't send it. Tap Claim to try again.",

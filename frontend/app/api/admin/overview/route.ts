@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { formatEther } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { GAS_WALLET_LOW_CELO, gasWalletStatus } from "@/lib/onchain/gas-wallet";
 import { requireAdmin } from "@/lib/server/admin-guard";
 import {
   getSeason,
@@ -30,9 +32,44 @@ export type AdminOverviewResponse = {
     gdTransfers: number;
     gdVolume: number;
   };
+
+  gasWallet: {
+    address: string;
+    balanceCelo: number;
+    sentTodayCelo: number;
+    low: boolean;
+  } | null;
 };
 
-/** Platform totals for one season (?season=s5|s4|all). */
+async function loadGasWallet(): Promise<AdminOverviewResponse["gasWallet"]> {
+  try {
+    const status = await gasWalletStatus();
+    if (!status) return null;
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    const { data: today } = await supabaseAdmin
+      .from("gas_topups")
+      .select("balance_before, balance_after")
+      .eq("outcome", "backup_topped")
+      .gte("created_at", midnight.toISOString())
+      .limit(1000);
+    const sentToday = (today ?? []).reduce((s, r) => {
+      const d =
+        BigInt(r.balance_after ?? "0") - BigInt(r.balance_before ?? "0");
+      return d > 0n ? s + d : s;
+    }, 0n);
+    return {
+      address: status.address,
+      balanceCelo: Number(formatEther(status.balance)),
+      sentTodayCelo: Number(formatEther(sentToday)),
+      low: status.balance < GAS_WALLET_LOW_CELO,
+    };
+  } catch (err) {
+    console.error("[admin/overview] gas wallet read failed", err);
+    return null;
+  }
+}
+
 export async function GET(request: Request) {
   const auth = await requireAdmin(request);
   if ("error" in auth) return auth.error;
@@ -68,6 +105,7 @@ export async function GET(request: Request) {
       gdTransfers: n(r?.gd_transfers),
       gdVolume: n(r?.gd_volume),
     },
+    gasWallet: await loadGasWallet(),
   };
   return NextResponse.json(body);
 }

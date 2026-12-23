@@ -6,6 +6,7 @@ import { useConnection } from "wagmi";
 import { Award, Loader2, Wallet } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useCollectBadge } from "@/hooks/useCollectBadge";
+import { FeeHelpLink } from "@/components/shared/FeeHelpLink";
 
 type Uncollected = {
   slug: string;
@@ -82,7 +83,10 @@ export function UncollectedBadges({
                 </p>
               )}
               {errors[b.slug] && (
-                <p className="text-[12px] text-terracotta">{errors[b.slug]}</p>
+                <p className="text-[12px] text-terracotta">
+                  {errors[b.slug]}
+                  <FeeHelpLink message={errors[b.slug]} />
+                </p>
               )}
             </div>
             <button

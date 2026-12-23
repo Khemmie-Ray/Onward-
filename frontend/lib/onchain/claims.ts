@@ -258,6 +258,8 @@ export async function checkClaimsTx(args: {
 
   const contract = CONTRACT_ADDRESSES.onwardClaims.toLowerCase();
   const user = args.userWallet.toLowerCase();
+  // Only the user's own transaction counts, never one our signer sent.
+  if (receipt.from.toLowerCase() !== user) return "mismatch";
   for (const log of receipt.logs) {
     if (log.address.toLowerCase() !== contract) continue;
     try {

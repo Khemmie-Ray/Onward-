@@ -6,6 +6,7 @@ import { useConnection } from "wagmi";
 import { Check, ExternalLink, Loader2, Wallet } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useJoinPlayers } from "@/hooks/useJoinPlayers";
+import { FeeHelpLink } from "@/components/shared/FeeHelpLink";
 
 type PlayerState = { enabled: boolean; listed: boolean; points_held: number };
 
@@ -82,6 +83,7 @@ export function ClaimRoundPoints({ className = "" }: { className?: string }) {
         {error && (
           <p className="mt-1 text-[12px] font-semibold text-terracotta">
             {error}
+            <FeeHelpLink message={error} />
           </p>
         )}
       </div>

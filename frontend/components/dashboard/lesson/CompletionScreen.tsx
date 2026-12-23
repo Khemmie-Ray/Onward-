@@ -12,6 +12,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCollectBadge } from "@/hooks/useCollectBadge";
+import { FeeHelpLink } from "@/components/shared/FeeHelpLink";
 
 export function CompletionScreen({
   moduleTitle,
@@ -194,6 +195,7 @@ export function CompletionScreen({
               {collectError && (
                 <span className="font-semibold text-terracotta-tint">
                   {collectError}
+                  <FeeHelpLink message={collectError} />
                 </span>
               )}
             </div>

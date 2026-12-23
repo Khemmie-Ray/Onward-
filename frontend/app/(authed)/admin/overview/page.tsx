@@ -145,6 +145,21 @@ export default function AdminOverviewPage() {
             value={gd(ubi)}
             hint="Not counted as volume"
           />
+          {data?.gasWallet && (
+            <AdminStat
+              label="Gas wallet"
+              value={`${data.gasWallet.balanceCelo.toLocaleString("en-US", {
+                maximumFractionDigits: 2,
+              })} CELO`}
+              hint={
+                data.gasWallet.low
+                  ? "Below 20 CELO. Top it up soon."
+                  : `${data.gasWallet.sentTodayCelo.toLocaleString("en-US", {
+                      maximumFractionDigits: 2,
+                    })} of 3 CELO sent today`
+              }
+            />
+          )}
         </div>
       </section>
 

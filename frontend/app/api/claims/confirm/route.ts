@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     );
   }
   // Claiming from their own wallet is an on-chain claim referrals count.
-  if (result.state === "confirmed")
+  if (result.state === "confirmed" && result.by_user)
     await triggerReferralOnFirstActivity(user.id);
   return NextResponse.json(
     {
