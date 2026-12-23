@@ -37,7 +37,7 @@ export type PartnerReferral = {
 
 export type PartnerMissedReferral = {
   name: string;
-  wallet: string; 
+  wallet: string;
   triedAt: string;
   reason: string;
 };
@@ -92,6 +92,7 @@ export async function loadPartnerByToken(
   if (error) throw new Error(`partner_referrals: ${error.message}`);
 
   const activity = await loadActivity(partner.user_id);
+  const rules = await loadQualifiedRules(partner.user_id);
 
   // Only verified people can vote, so only their ballots are read.
   const verifiedWallets = (rows ?? [])
@@ -139,7 +140,7 @@ export async function loadPartnerByToken(
             })
           : null,
       active,
-      qualified: active === null ? null : r.is_verified && active,
+      qualified: isQualified(rules?.get(r.user_id), rules),
     };
   });
 
@@ -189,6 +190,39 @@ async function loadActivity(
         Number(a.rounds) > 0,
     ]),
   );
+}
+
+type QualifiedRow = {
+  user_id: string;
+  rewarded: boolean;
+  kept: boolean;
+};
+
+async function loadQualifiedRules(
+  partnerId: string,
+): Promise<Map<string, QualifiedRow> | null> {
+  const { data, error } = await supabaseAdmin.rpc(
+    "partner_referral_qualified",
+    {
+      p_partner: partnerId,
+    },
+  );
+  if (error) {
+    console.error("[partners] qualified read failed", error.message);
+    return null;
+  }
+  const rows = (data ?? []) as unknown as QualifiedRow[];
+  return new Map(rows.map((q) => [q.user_id, q]));
+}
+
+/** Same rule as referral points, plus everyone who already qualified. */
+function isQualified(
+  row: QualifiedRow | undefined,
+  rules: Map<string, QualifiedRow> | null,
+): boolean | null {
+  if (rules === null) return null;
+  if (!row) return false;
+  return row.rewarded || row.kept;
 }
 
 const MISSED_REASON: Record<string, string> = {

@@ -25,6 +25,7 @@ type Filter =
   | "all"
   | "qualified"
   | "needs_activity"
+  | "needs_claim"
   | "verified"
   | "not_verified"
   | "not_voting";
@@ -37,6 +38,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "qualified", label: "Qualified" },
   { key: "needs_activity", label: "Needs a lesson or game" },
+  { key: "needs_claim", label: "Needs to claim" },
   { key: "verified", label: "Verified" },
   { key: "not_verified", label: "Not verified" },
 ];
@@ -81,6 +83,10 @@ function historyText(h: FlowVoteHistory | null, epochs: Epochs): string | null {
 
 const needsActivity = (r: PartnerReferral) =>
   r.status !== "not_verified" && r.active === false;
+
+/** Verified and active, but hasn't claimed anything from their wallet yet. */
+const needsClaim = (r: PartnerReferral) =>
+  r.status !== "not_verified" && r.active === true && r.qualified === false;
 
 const needsVote = (r: PartnerReferral) =>
   r.status !== "not_verified" &&
@@ -138,7 +144,9 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     return {
       referred: scoped.length,
       qualified: scoped.filter((r) => r.qualified === true).length,
-      activityKnown: scoped.every((r) => r.active !== null),
+      activityKnown: scoped.every(
+        (r) => r.active !== null && r.qualified !== null,
+      ),
       onOnward: onOnward.length,
       already: scoped.filter((r) => r.status === "verified").length,
       notVerified: scoped.filter((r) => r.status === "not_verified").length,
@@ -154,6 +162,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
     if (filter === "qualified")
       return scoped.filter((r) => r.qualified === true);
     if (filter === "needs_activity") return scoped.filter(needsActivity);
+    if (filter === "needs_claim") return scoped.filter(needsClaim);
     if (filter === "verified")
       return scoped.filter((r) => r.status !== "not_verified");
     if (filter === "not_verified")
@@ -242,7 +251,7 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
           value={totals.activityKnown ? totals.qualified : "-"}
           note={
             totals.activityKnown
-              ? `${rate}% of referrals · verified and did a lesson or game`
+              ? `${rate}% of referrals · verified and claimed from their wallet`
               : "Couldn't check activity just now. Refresh in a moment."
           }
           accent
@@ -418,14 +427,18 @@ export function PartnerReferrals({ stats }: { stats: PartnerStats }) {
       {missed.length > 0 && <MissedList missed={missed} />}
 
       <p className="px-1 text-[11.5px] leading-relaxed text-fg-dim">
-        &quot;Qualified&quot; means the person is verified and has finished at
-        least one lesson or played one game. These are the referrals that count,
-        the same rule Onward uses for referral points. &quot;Verified on
-        Onward&quot; means they completed GoodID verification after joining
-        Onward. &quot;Already verified&quot; means their wallet was verified
-        before they joined, for example through GoodWallet. Use the &quot;Needs
-        a lesson or game&quot; filter to see who to nudge. &quot;Joined before
-        partnership&quot; marks accounts created before you became a partner.
+        &quot;Qualified&quot; means the person is verified and has claimed
+        something from their own wallet, such as a lesson badge, their game
+        points or their welcome reward. These are the referrals that count, the
+        same rule Onward uses for referral points. People who qualified before
+        this rule began on 22 December keep their status. Use the &quot;Needs to
+        claim&quot; filter to see who has done a lesson or game but not claimed
+        yet. &quot;Verified on Onward&quot; means they completed GoodID
+        verification after joining Onward. &quot;Already verified&quot; means
+        their wallet was verified before they joined, for example through
+        GoodWallet. Use the &quot;Needs a lesson or game&quot; filter to see who
+        to nudge. &quot;Joined before partnership&quot; marks accounts created
+        before you became a partner.
         {votesEnabled && (
           <>
             {" "}
@@ -571,6 +584,13 @@ function QualifiedPill({ r }: { r: PartnerReferral }) {
     return (
       <span className="mt-1.5 flex w-fit whitespace-nowrap rounded-full bg-forest px-2.5 py-1 text-[11px] font-bold text-paper">
         Qualified
+      </span>
+    );
+  }
+  if (needsClaim(r)) {
+    return (
+      <span className="mt-1.5 flex w-fit whitespace-nowrap rounded-full bg-mustard-tint px-2.5 py-1 text-[11px] font-bold text-indigo">
+        Hasn&apos;t claimed yet
       </span>
     );
   }
