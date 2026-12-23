@@ -7,6 +7,8 @@ import { useConnection } from "wagmi";
 import { Gift, Loader2, PartyPopper, X } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
 import { useIdentityContext } from "@/contexts/IdentityContext";
+import { NO_FEE_MESSAGE } from "@/constants/links";
+import { FeeHelpLink } from "@/components/shared/FeeHelpLink";
 import {
   NoGasError,
   confirmUntilDone,
@@ -25,14 +27,25 @@ type Step = "idle" | "working" | "done" | "error";
 export const welcomeQueryKey = (address?: string) =>
   ["welcome", address ?? "anon"] as const;
 
-const fmtUntil = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+export const WELCOME_OPEN_EVENT = "onward:open-welcome";
+
+export function timeLeft(iso: string | null | undefined, now: number) {
+  if (!iso) return null;
+  const ms = Date.parse(iso) - now;
+  if (ms <= 0) return null;
+  const mins = Math.max(1, Math.floor(ms / 60_000));
+  const h = Math.floor(mins / 60);
+  return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
+}
+
+export function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
 
 export function WelcomeReward() {
   const pathname = usePathname();
@@ -42,7 +55,6 @@ export function WelcomeReward() {
   const { isVerified, status: identityStatus } = useIdentityContext();
   const tx = useOnwardClaimsTx();
 
-  // Seen "not verified" this visit, then "verified": they just verified here.
   const [sawUnverified, setSawUnverified] = useState(false);
   if (identityStatus === "not_verified" && !sawUnverified)
     setSawUnverified(true);
@@ -58,7 +70,7 @@ export function WelcomeReward() {
     enabled: Boolean(address) && isVerified,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    // Right after verifying, keep asking for about 10 minutes until the offer shows.
+   
     refetchInterval: (query) =>
       justVerified &&
       query.state.data?.state === "none" &&
@@ -67,13 +79,17 @@ export function WelcomeReward() {
         : false,
   });
 
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedOn, setDismissedOn] = useState<string | null>(null);
+  const dismissed = dismissedOn === pathname;
   const [visible, setVisible] = useState(false);
   const [step, setStep] = useState<Step>("idle");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const now = useNow();
+  const left = timeLeft(data?.expires_at, now);
 
-  const offered = data?.state === "offered" && !pathname.startsWith("/play");
+  const offered =
+    data?.state === "offered" && Boolean(left) && !pathname.startsWith("/play");
 
   useEffect(() => {
     if (!offered || dismissed || visible) return;
@@ -81,10 +97,19 @@ export function WelcomeReward() {
     return () => clearTimeout(id);
   }, [offered, dismissed, visible]);
 
+  useEffect(() => {
+    const open = () => {
+      setDismissedOn(null);
+      setVisible(true);
+    };
+    window.addEventListener(WELCOME_OPEN_EVENT, open);
+    return () => window.removeEventListener(WELCOME_OPEN_EVENT, open);
+  }, []);
+
   const close = () => {
     if (step === "working") return;
     setVisible(false);
-    setDismissed(true);
+    setDismissedOn(pathname);
     if (step === "done") {
       void queryClient.invalidateQueries({ queryKey: ["welcome"] });
       void queryClient.invalidateQueries({ queryKey: ["milestones"] });
@@ -131,7 +156,7 @@ export function WelcomeReward() {
       setStep("error");
       setError(
         err instanceof NoGasError
-          ? "We couldn't add the small network fee right now. Please try again in a little while."
+          ? NO_FEE_MESSAGE
           : err instanceof Error && err.message.length < 160
             ? err.message
             : "Something went wrong. Please try again.",
@@ -207,10 +232,12 @@ export function WelcomeReward() {
             <p className="mt-2 text-[13.5px] leading-relaxed text-fg-soft">
               A welcome gift for verifying on Onward. It goes straight to your
               wallet.
-              {data?.expires_at && (
-                <> Open until {fmtUntil(data.expires_at)}.</>
-              )}
             </p>
+            {left && (
+              <p className="mt-3 inline-flex rounded-full bg-terracotta/10 px-3 py-1 text-[12.5px] font-bold text-terracotta">
+                Closes in {left}. Claim it now as G$.
+              </p>
+            )}
 
             {step === "working" && (
               <p className="mt-4 flex items-center gap-2 text-[13px] font-semibold text-indigo">
@@ -224,7 +251,10 @@ export function WelcomeReward() {
               </p>
             )}
             {step === "error" && (
-              <p className="mt-4 text-[13px] text-terracotta">{error}</p>
+              <p className="mt-4 text-[13px] text-terracotta">
+                {error}
+                <FeeHelpLink message={error} />
+              </p>
             )}
 
             <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">

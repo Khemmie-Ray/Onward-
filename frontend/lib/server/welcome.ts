@@ -12,7 +12,20 @@ import { CONTRACT_ADDRESSES } from "@/constants/contracts/address";
 import type { DbWelcomeReward } from "@/lib/supabase/types";
 
 export const WELCOME_MILESTONE_ID = "verified";
-export const WELCOME_WINDOW_HOURS = 72;
+
+export const WELCOME_WINDOW_HOURS = 24;
+
+const WELCOME_MIN_LEFT_MS = 60 * 60 * 1000;
+const WINDOW_MS = WELCOME_WINDOW_HOURS * 3600 * 1000;
+
+function offerExpiry(verifiedAt: string | null): string {
+  const now = Date.now();
+  const fromVerified = verifiedAt
+    ? Date.parse(verifiedAt) + WINDOW_MS
+    : now + WINDOW_MS;
+  const closes = Math.max(fromVerified, now + WELCOME_MIN_LEFT_MS);
+  return new Date(closes).toISOString();
+}
 
 const STARTS_AT = Date.parse(
   process.env.WELCOME_REWARD_STARTS_AT ?? "2026-12-08T00:00:00Z",
@@ -137,7 +150,7 @@ export async function getWelcomeState(
     row = await finishOffer(row);
   }
   if (row?.status === "offered") {
-    // Show what the contract will actually pay, not the amount saved at offer time.
+   
     const live = await currentReward().catch(() => null);
     const reserve = await getReserveBalance().catch(() => null);
     if (live !== null)
@@ -181,9 +194,7 @@ export async function getWelcomeState(
         user_id: userId,
         wallet: wallet.toLowerCase(),
         amount_g: Number(amount / 10n ** 18n),
-        expires_at: new Date(
-          Date.now() + WELCOME_WINDOW_HOURS * 3600 * 1000,
-        ).toISOString(),
+        expires_at: offerExpiry(ok.verifiedAt),
         verified_at: ok.verifiedAt,
       },
       { onConflict: "user_id", ignoreDuplicates: true },
