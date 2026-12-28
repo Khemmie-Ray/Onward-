@@ -6,7 +6,7 @@ import {
   PAYOUTS_BY_RANK,
   TOP_PAID_RANK,
   TOTAL_WEEKLY_PRIZE_POOL,
-  getWeeklyStandings,
+  getWeeklyStandingsCached,
   primaryMode,
 } from "@/lib/leaderboard";
 import { getPeriodStart, getPeriodEnd } from "@/lib/leaderboard-period";
@@ -58,7 +58,7 @@ export async function GET(request: Request) {
 
   let sortedStats;
   try {
-    sortedStats = await getWeeklyStandings();
+    sortedStats = await getWeeklyStandingsCached();
   } catch {
     return NextResponse.json(
       { error: "Failed to load leaderboard" },

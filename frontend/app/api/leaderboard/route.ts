@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getWeeklyStandings, primaryMode } from "@/lib/leaderboard";
+import { getWeeklyStandingsCached, primaryMode } from "@/lib/leaderboard";
 import { getPeriodStart, getPeriodEnd } from "@/lib/leaderboard-period";
 
 export async function GET(_request: Request) {
   let standings;
   try {
-    standings = await getWeeklyStandings();
+    standings = await getWeeklyStandingsCached();
   } catch {
     return NextResponse.json(
       { error: "Failed to load leaderboard" },

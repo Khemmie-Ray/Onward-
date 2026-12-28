@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getAddress, type Address } from "viem";
 import { computeLiveStreak } from "@/lib/streak-data";
 import { isStale, reconcileStreakClaim } from "@/lib/server/streak-claims";
-import { getReserveG } from "@/lib/onchain/claims";
+import { getReserveGCached } from "@/lib/onchain/reserve-cache";
 import type { DbStreakRewardClaim } from "@/lib/supabase/types";
 
 const MILESTONE_DAYS = [7, 14, 30, 60];
@@ -49,13 +49,12 @@ export async function GET(request: Request) {
     (claims ?? []).map((c) => [c.milestone_day as number, c]),
   );
 
-  const reserveG = await getReserveG();
+  const reserveG = await getReserveGCached();
 
   const milestones = MILESTONE_DAYS.map((day) => {
     const claim = byDay.get(day);
     let state: "locked" | "claimable" | "claimed" | "pending";
     if (claim?.status === "paid") state = "claimed";
-   
     else if (claim?.status === "pending" && claim.tx_hash) state = "pending";
     else if (currentStreak >= day) state = "claimable";
     else state = "locked";
