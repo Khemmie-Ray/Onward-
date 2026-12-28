@@ -66,7 +66,7 @@ export function StreakBadge() {
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
-    staleTime: 30_000,
+    staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
 

@@ -54,7 +54,7 @@ export function StreakRestorePrompt({
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
-    staleTime: 60_000,
+    staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
   });
 

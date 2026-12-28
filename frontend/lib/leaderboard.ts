@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getPeriodStart } from "./leaderboard-period";
 import { getPeriodEnd } from "./leaderboard-period";
@@ -67,6 +68,21 @@ export async function getWeeklyStandings(): Promise<StandingRow[]> {
   return Array.from(statsMap.values()).sort(
     (a, b) => b.correct_whacks - a.correct_whacks,
   );
+}
+
+// The weekly standings are the same for everyone, so the screens share one
+// copy for up to a minute. Payouts must keep calling getWeeklyStandings().
+// The period start is only part of the cache key, so a new week never
+// serves last week's standings.
+const cachedStandings = unstable_cache(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async (_periodStart: string) => getWeeklyStandings(),
+  ["weekly-standings"],
+  { revalidate: 60 },
+);
+
+export function getWeeklyStandingsCached(): Promise<StandingRow[]> {
+  return cachedStandings(getPeriodStart().toISOString());
 }
 
 export function findRank(

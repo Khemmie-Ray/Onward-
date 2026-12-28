@@ -21,6 +21,7 @@ export default function PlayPage() {
       if (!res.ok) throw new Error("Failed to load games");
       return res.json() as Promise<{ games: GameCard[] }>;
     },
+    refetchOnWindowFocus: false,
   });
 
   if (isLoading || !data) {
@@ -40,7 +41,6 @@ export default function PlayPage() {
 
   return (
     <div className="">
-     
       <PlayHero />
 
       <div className="mb-4 mt-8">

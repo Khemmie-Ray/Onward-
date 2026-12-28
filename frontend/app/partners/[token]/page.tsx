@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PartnerReferrals } from "@/components/partners/PartnerReferrals";
-import { loadPartnerByToken } from "@/lib/data/partners";
+import { loadPartnerByTokenCached } from "@/lib/data/partners";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export default async function PartnerPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const stats = await loadPartnerByToken(token.toLowerCase());
+  const stats = await loadPartnerByTokenCached(token.toLowerCase());
   if (!stats) notFound();
 
   return (
@@ -35,6 +35,10 @@ export default async function PartnerPage({
         </Link>
       </header>
       <main className="mx-auto w-full lg:w-[90%] md:w-[90%] px-5 pb-12 md:px-8">
+        <p className="mb-3 text-[12px] text-fg-soft">
+          Updated {stats.checkedAt.slice(11, 16)} UTC. Refreshes every 5
+          minutes.
+        </p>
         <PartnerReferrals stats={stats} />
       </main>
     </div>

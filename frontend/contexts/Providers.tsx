@@ -16,7 +16,7 @@ function Providers({ children }: { children: ReactNode }) {
     <Web3AuthProvider config={web3AuthContextConfig}>
       <QueryClientProvider client={queryClient}>
         <WagmiProvider>
-          <SessionProvider>
+          <SessionProvider refetchOnWindowFocus={false}>
             <SiweGate />
             <IdentityProvider>{children}</IdentityProvider>
           </SessionProvider>

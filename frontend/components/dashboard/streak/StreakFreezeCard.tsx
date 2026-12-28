@@ -31,13 +31,13 @@ export function StreakFreezeCard() {
   const tx = useOnwardClaimsTx();
 
   const { data: statusData } = useQuery<{ is_verified: boolean }>({
-    queryKey: ["streak", "status", "verify"],
+    queryKey: ["streak", "rewards"],
     queryFn: async () => {
       const res = await authFetch("/api/streak/status");
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
-    staleTime: 60_000,
+    staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
   const isVerified = statusData?.is_verified === true;
@@ -53,7 +53,7 @@ export function StreakFreezeCard() {
   );
   const owned = Number(freezesOwned);
   const alreadyOwns = owned > 0;
-  const priceDisabled = freezePrice === 0n; 
+  const priceDisabled = freezePrice === 0n;
 
   // One flow from tap to done: approve G$ if needed, then buy the freeze.
   const handleBuy = async () => {

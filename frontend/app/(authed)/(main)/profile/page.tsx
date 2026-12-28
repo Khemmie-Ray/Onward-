@@ -30,14 +30,14 @@ const Profile = () => {
   const { milestones } = useMilestones();
 
   const { data: points } = useQuery({
-    queryKey: ["points", "balance", address ?? "anon"],
+    queryKey: ["points", "balance"],
     queryFn: async (): Promise<PointsData> => {
       const res = await authFetch("/api/points/balance");
       if (!res.ok) throw new Error(`Status ${res.status}`);
       return (await res.json()) as PointsData;
     },
     enabled: Boolean(address),
-    staleTime: 60_000,
+    staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
 
