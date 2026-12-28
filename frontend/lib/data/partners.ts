@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { getAddress, isAddress, type Address } from "viem";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isVerifiedOnchain } from "@/lib/onchain/identity";
@@ -72,6 +73,18 @@ const RECHECK_CONCURRENCY = 5;
 
 const shortWallet = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
 
+const cachedPartner = unstable_cache(
+  async (token: string) => loadPartnerByToken(token),
+  ["partner-stats"],
+  { revalidate: 300 },
+);
+
+export function loadPartnerByTokenCached(
+  token: string,
+): Promise<PartnerStats | null> {
+  return cachedPartner(token);
+}
+
 export async function loadPartnerByToken(
   token: string,
 ): Promise<PartnerStats | null> {
@@ -125,7 +138,7 @@ export async function loadPartnerByToken(
         ? "verified"
         : "not_verified";
     const active = activity ? (activity.get(r.user_id) ?? false) : null;
-   
+
     const verifiedAt =
       status === "not_verified"
         ? null
