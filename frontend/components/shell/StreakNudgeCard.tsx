@@ -34,7 +34,7 @@ export function StreakNudgeCard() {
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
-    staleTime: 30_000,
+    staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
 
@@ -45,7 +45,7 @@ export function StreakNudgeCard() {
       if (!res.ok) throw new Error("Failed");
       return res.json();
     },
-    staleTime: 60_000,
+    staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
     enabled: !onWallet,
   });

@@ -30,7 +30,7 @@ export function useStreakRewards() {
       if (!res.ok) throw new Error(`Status ${res.status}`);
       return (await res.json()) as StreakRewardsData;
     },
-    staleTime: 30_000,
+    staleTime: 120_000,
     refetchOnWindowFocus: false,
   });
 

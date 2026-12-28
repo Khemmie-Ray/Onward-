@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useConnection } from "wagmi";
+import { useSession } from "next-auth/react";
 import { AlertCircle, LogOut } from "lucide-react";
 import { UserAvatar } from "@/components/shared/UserAvatar";
 import { HOME_ROUTE } from "@/lib/nav/routes";
@@ -27,13 +28,15 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const { address } = useConnection();
+  const { data: session } = useSession();
   const authFetch = useAuthFetch();
   const logout = useOnwardLogout();
   const { isVerified } = useIdentityContext();
   const { profile: data, error } = useProfile();
 
   const { data: profile } = useQuery({
-    queryKey: ["me", "status", address ?? "anon"],
+    // Same key as AuthGuard, so the two share one request.
+    queryKey: ["me", "status", session?.address ?? "anon"],
     queryFn: async () => {
       const res = await authFetch("/api/profile/status");
       if (!res.ok) throw new Error("status failed");
@@ -42,7 +45,7 @@ export function Sidebar({
         displayName: string | null;
       }>;
     },
-    enabled: Boolean(address),
+    enabled: Boolean(session?.address),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -131,7 +134,9 @@ export function Sidebar({
             )}
           </span>
 
-          <p className="truncate text-[15px] font-bold text-blue capitalize">{username}</p>
+          <p className="truncate text-[15px] font-bold text-blue capitalize">
+            {username}
+          </p>
           {shortAddress && (
             <p className="mt-0.5 truncate font-mono text-[11px] ">
               {shortAddress}

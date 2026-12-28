@@ -40,5 +40,7 @@ export function useTrackDetail(slug: string | null) {
     queryKey: trackDetailKey(slug ?? ""),
     queryFn: () => fetchTrackDetail(authFetch, slug as string),
     enabled: Boolean(slug),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }

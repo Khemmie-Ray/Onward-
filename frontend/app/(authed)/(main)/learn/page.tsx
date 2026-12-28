@@ -1,4 +1,3 @@
-// frontend/app/(authed)/(main)/learn/page.tsx
 "use client";
 
 import { Suspense, useState } from "react";
@@ -121,6 +120,9 @@ function LearnHub() {
       if (!res.ok) throw new Error("Failed to load tracks");
       return res.json() as Promise<{ enrolled: boolean; tracks: TrackCard[] }>;
     },
+    // Lessons refresh ["learn"] when they finish, so this can be reused.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   const tracks = tracksData?.tracks ?? [];
@@ -142,6 +144,8 @@ function LearnHub() {
       if (!res.ok) throw new Error("Failed to load track");
       return res.json() as Promise<TrackDetail>;
     },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   if (tracksLoading) return <Loading />;
