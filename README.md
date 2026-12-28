@@ -1,88 +1,118 @@
 # Onward
 
-**Most learn-to-earn platforms gate rewards behind verification, locking out the people who need them most.** Onward inverts that: anyone can earn from day one. Rewards are paid directly to verified GoodID users; unverified earners' G$ accrues onchain into a `pendingClaim` mapping, claimable the moment they complete face verification — gas-free, signer-triggered.
+**Onward is a learning platform that explains hard topics in plain language, one short lesson a day. It starts with Web3.**
 
-A learn-to-earn loop for the GoodDollar ecosystem with two surfaces: five-minute modules that teach how GoodDollar works (UBI, verification, the wallet, the economics) and mint a soulbound badge for each one completed, plus a 60-second daily Whack-a-Scam game that builds the reflexes to spot phishing and fake-claim sites before they cost you. Free rounds keep your streak alive; premium rounds let you stake G$ for higher rewards. UBI claim is integrated directly into the dashboard.
+Some subjects shut people out before they've even begun: the jargon, the assumptions, the feeling that everyone else already knows. Onward takes those subjects and teaches them from zero, in bite-size interactive lessons anyone can follow, and rewards people for showing up.
 
-Built on Celo. Contracts are UUPS upgradeable, hardened with ReentrancyGuard, SafeERC20, CEI pattern, and pausability. The result: every new GoodDollar user gets an on-ramp to understanding the ecosystem and a daily drill to stay safe inside it — and no one is shut out of earning because they haven't verified yet.
+Web3 is the first course, because it's where that gap hurts most. People meet crypto through a confusing wallet screen, a token they don't understand, or a scam. On Onward they learn it properly instead, with a daily game that trains them to spot scams and real rewards for learning. You don't need to know anything about crypto to start.
 
-Submitted to the GoodDollar × Dev3pack buildathon (June 2026).
+Live at **[onwardlearn.app](https://onwardlearn.app)**. Built on Celo, in the GoodDollar ecosystem, as part of GoodBuilders Season 5.
 
 ---
 
-## What it does
+## Who it's for
 
-- **Modules** — Bite-sized lessons on GoodDollar fundamentals (what UBI is, how face verification works, how to spot scams). Pass the quiz, mint a soulbound badge, earn G$.
-- **Whack-a-Scam** — Sixty-second daily game training scam recognition. Free rounds with daily streak; premium rounds where you stake G$ for higher rewards.
-- **UBI claim** — Daily GoodDollar UBI claimable from the dashboard.
-- **Pending balance** — Unverified users still earn rewards; G$ accrues onchain and unlocks when they verify with GoodID.
+- **Anyone who wants to learn something without the jargon.** Every lesson assumes you're starting from zero.
+- **Web3 beginners** who want to understand how it all works, and new crypto users who need to recognise scams before they cost them money.
+- **People everywhere.** Lessons use everyday examples that make sense globally, not just to people already inside a field.
 
-## Architecture
+## How it works
 
-- **Frontend**: Next.js 16, TypeScript, Tailwind, Reown AppKit, wagmi/viem
-- **Backend**: Next.js API routes, Supabase (Postgres + RLS)
-- **Contracts**: Solidity 0.8.20, Foundry, Openzeppellin UUPS upgradeable
-- **Identity**: GoodDollar citizen-sdk + identity-sdk
-- **Chain**: Celo mainnet
+1. **Sign in with Google, email or a wallet.** Onward gives you a wallet the moment you log in. It's yours: Onward never holds your crypto, and you can export your keys at any time.
+2. **Pick a course and learn one section a day.** Sections are interactive: multiple choice, match the pairs, sort into groups, put the steps in order, fill the gap, spot the scam, and a quick recap. One new section a day keeps it a habit instead of a cram.
+3. **Collect a badge for every section you finish.** Badges are minted on-chain to your own wallet.
+4. **Play Whack-a-Scam.** A 60-second daily game where you hit the scams and leave the real messages alone. Free rounds keep your streak going; staked rounds let you put G$ on the line for a bigger reward.
+5. **Earn points and turn them into G$.** Lessons, games, quests, milestones and referrals all earn points. You convert them to G$ from your own wallet, within daily and weekly limits.
+6. **Keep your streak.** Hitting 7, 14, 30 and 60 days pays G$. If life gets in the way, a streak freeze protects a missed day, and a restore brings a broken streak back. Both are paid in G$.
+7. **Verify with GoodID.** One face check proves you're a unique human. It unlocks daily G$ UBI, a G$ welcome reward, and G$ payouts.
 
-### Two contracts (UUPS proxies)
+## What's inside
 
-- **OnwardBadges** — Soulbound ERC-721 badges + G$ reward distribution. Routes payments directly to verified users or accrues to `pendingClaim[user]` for unverified, releasable later by signer.
-- **WhackStake** — Premium round escrow. Stake refunded + bonus on win; forfeited stake refills the rewards reserve on loss.
+| Area                      | What it does                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Learn**                 | Courses made of modules, modules made of daily sections. Start any module you like; sections inside a module open one after another. |
+| **Play**                  | Whack-a-Scam, with free and staked rounds and a daily scam family to learn from.                                                     |
+| **Quests and milestones** | Three daily quests, a monthly quest, and one-time milestones you claim yourself.                                                     |
+| **Streaks**               | Daily streak tracking, G$ streak rewards, freeze and restore.                                                                        |
+| **Rewards**               | Points, a capped points-to-G$ claim, the G$ welcome reward and daily UBI.                                                            |
+| **Referrals**             | Invite codes and links. Referral rewards only count once the person verifies and actually takes part.                                |
+| **Partners**              | Private dashboards where onboarding partners see their own referrals: who joined, who verified, who's active.                        |
+| **Leaderboards**          | Separate boards for quests and for the game.                                                                                         |
+| **Wallet**                | Your balances, your address to receive funds, and key export.                                                                        |
+| **Analytics**             | A public dashboard with numbers counted the same way as GoodDollar's builder reports.                                                |
 
-### Trust model
+## Courses
 
-Verification status is determined off-chain via citizen-sdk on the frontend. The frontend passes `isVerified` through the backend signer to the contract. The contract trusts the signer's flag rather than running an on-chain check — a deliberate trade-off for shipping speed. Direct payouts on verified, accruals on unverified, with claims released later when verification flips.
+Onward is built for many courses, each taught the same way: plain language, one short section a day.
 
-### Security
+- **Web3** is live, with new modules added over time.
+- More subjects will follow, starting with topics where plain-language teaching makes the biggest difference.
 
-- ReentrancyGuard on every state-mutating function
-- SafeERC20 for all token transfers
-- Checks-Effects-Interactions pattern
-- Pausable
-- Owner cannot withdraw G$ earmarked for pending claims
-- Soulbound enforcement at `_update`, `approve`, `setApprovalForAll`
-- claimId-based idempotency (no double-payouts on retries)
-- UUPS upgrade, owner-controlled, permanently renouncable
+## What we care about
 
-## Mainnet deployment
+- **Plain language first, in every course.** If a beginner can't follow it, it gets rewritten.
+- **Learners own their actions.** Claims, badges, streak rewards and the welcome reward are sent from the learner's own wallet, not ours. When someone is short on the network fee, Onward tops them up (within limits) so cost is never the reason they can't take part.
+- **Rewards for real activity.** Verification, daily caps, quality referrals and anti-farming checks keep rewards going to real learners.
+- **Content is separate from code.** Lessons live in the database, not in this repository, so content can improve without a code release.
 
-- **OnwardBadges (proxy)**: `0x5B6C4CC464fb14Ed2fa78090924186d5F057875B`
-- **WhackStake (proxy)**: `0x09c44C654653187B480aBDdfdB48AbA11FB38765`
-- **G$ (Celo mainnet)**: `0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A`
+---
 
-## Local setup
+## How it's built
 
-```bash
-# Install
-npm install / yarn
+| Layer               | Tools                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| App                 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4                                    |
+| Sign-in and wallets | Web3Auth (social login and external wallets), wagmi, viem, Sign-In with Ethereum through NextAuth |
+| Data                | Supabase (Postgres), reached only from the server                                                 |
+| Identity            | GoodID through GoodDollar's citizen SDK                                                           |
+| Contracts           | Solidity 0.8.20, Foundry, OpenZeppelin upgradeable contracts (UUPS)                               |
+| Network             | Celo mainnet                                                                                      |
 
-# Environment
-cp .env.example .env.local
-# Fill in Supabase, contract addresses, Reown project ID
+### Contracts (Celo mainnet, UUPS proxies)
 
-# Run
-npm run dev / yarn dev
+| Contract         | What it does                                                                       | Address                                      |
+| ---------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| **OnwardClaims** | Points-to-G$ claims, the welcome reward, streak rewards, streak freeze and restore | `0xF66cFE1D3bF53a4Cc9Ced5e9B39945E3769A5c87` |
+| **OnwardBadges** | Soulbound section badges                                                           | `0x5B6C4CC464fb14Ed2fa78090924186d5F057875B` |
+| **WhackStake**   | Escrow for staked Whack-a-Scam rounds: stake back plus a bonus on a pass           | `0x09c44C654653187B480aBDdfdB48AbA11FB38765` |
+| G$ token         | GoodDollar on Celo                                                                 | `0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A` |
+
+## Repository layout
+
+```
+frontend/   The Next.js app: pages, API routes, hooks, components, migrations
+contract/   Foundry project: contracts, upgrade scripts, tests
 ```
 
-Contract repo (separate):
+Inside `frontend/`: pages live in `app/`, API routes in `app/api/`, contract calls in `lib/onchain/`, server logic in `lib/server/`, and database migrations in `supabase/migrations/`.
+
+## Running it locally
+
+**App**
+
+```bash
+cd frontend
+yarn
+cp env.example .env.local   # fill in Supabase, contract addresses and keys
+yarn dev                    # http://localhost:3000
+```
+
+Lesson content isn't in this repository; it's loaded into the database separately. Without it, the app runs but courses are empty.
+
+**Contracts**
 
 ```bash
 cd contract
 forge install
-forge test          # ~30 tests, all passing
-forge script script/Deploy.s.sol:Deploy --rpc-url https://forno.celo.org --account deployer --legacy --broadcast
+forge build
+forge test
 ```
 
-## What's next
+## Links
 
-- Move verification check server-side (backend re-checks via citizen-sdk before signing)
-- Owner → Gnosis Safe multisig
-- Separate signer key from owner key
-- Leaderboard
-- More module content
-- More ecosystem project highlights
+- App: [onwardlearn.app](https://onwardlearn.app)
+- GoodBuilders Season 5 project page: [flowstate.network/projects/175](https://flowstate.network/projects/175)
 
 ## Team
 
-[@Khemmie-Ray](https://github.com/Khemmie-Ray) — design, frontend, smart contracts, content
+Built by [@Khemmie-Ray](https://github.com/Khemmie-Ray): product, design, frontend, smart contracts and content.
