@@ -25,7 +25,6 @@ type CodeCheck =
   | { code: string; valid: true; name: string }
   | { code: string; valid: false; reason: string };
 
-
 function readStoredRef() {
   try {
     return localStorage.getItem("onward_ref") ?? "";
@@ -116,9 +115,12 @@ export default function OnboardingUsernamePage() {
     return () => clearTimeout(handle);
   }, [refCode, authFetch]);
 
+  // A code we know is wrong would be dropped silently, so ask for a fix first.
+  const codeIsWrong = Boolean(refCode && currentCheck && !currentCheck.valid);
   const canSubmit =
     availability.status === "available" &&
     selectedAvatar !== null &&
+    !codeIsWrong &&
     !submitting;
 
   const handleSubmit = async () => {
@@ -256,7 +258,8 @@ export default function OnboardingUsernamePage() {
             )}
             {refCode && currentCheck && !currentCheck.valid && (
               <p className="mt-2 text-sm text-terracotta">
-                {currentCheck.reason}
+                {currentCheck.reason}. Check it with the person who invited you,
+                or clear the box to continue.
               </p>
             )}
             {!refCode && (
