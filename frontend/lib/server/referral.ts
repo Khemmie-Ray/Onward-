@@ -1,4 +1,3 @@
-
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { countUserCompletions } from "@/lib/learn/learn-stats";
 
@@ -25,13 +24,40 @@ export function normalizeReferralCode(
   return REFERRAL_CODE_PATTERN.test(code) ? code : null;
 }
 
+// Codes mix letters and digits, so O/0 and I/1 are easy to swap when a code
+// is copied by hand. Every spelling with those swapped, original included.
+function lookalikeSpellings(code: string): string[] {
+  const swaps: Record<string, string[]> = {
+    O: ["O", "0"],
+    "0": ["0", "O"],
+    I: ["I", "1"],
+    "1": ["1", "I"],
+  };
+  let out = [""];
+  for (const ch of code) {
+    const options = swaps[ch] ?? [ch];
+    out = out.flatMap((start) => options.map((o) => start + o));
+  }
+  return out;
+}
+
 export async function findReferrer(code: string) {
   const { data } = await supabaseAdmin
     .from("users")
     .select("id, display_name, referred_by_user_id")
     .eq("referral_code", code)
     .maybeSingle();
-  return data;
+  if (data) return data;
+
+  // No exact match: accept a lookalike only when exactly one account fits.
+  const others = lookalikeSpellings(code).filter((c) => c !== code);
+  if (others.length === 0) return null;
+  const { data: matches } = await supabaseAdmin
+    .from("users")
+    .select("id, display_name, referred_by_user_id")
+    .in("referral_code", others)
+    .limit(2);
+  return matches && matches.length === 1 ? matches[0] : null;
 }
 
 export async function logReferralAttempt(row: {
@@ -52,7 +78,6 @@ export async function logReferralAttempt(row: {
   });
   if (error) console.error("[referral] could not log attempt", error.message);
 }
-
 
 export async function logIneligibleReferral(
   userId: string,
