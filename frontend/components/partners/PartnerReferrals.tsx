@@ -623,7 +623,8 @@ function InviteBox({ code }: { code: string }) {
         <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-mint">
           Your invite code
         </span>
-        <span className="font-mono text-[16px] font-bold tracking-[0.12em]">
+        {/* Sans with a slashed zero, so the letter O and the number 0 differ. */}
+        <span className="font-sans text-[16px] font-bold tracking-[0.12em] slashed-zero">
           {code}
         </span>
       </div>
