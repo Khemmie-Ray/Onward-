@@ -104,9 +104,13 @@ export default function OnboardingUsernamePage() {
         const res = await authFetch(
           `/api/referral/check?code=${encodeURIComponent(refCode)}`,
         );
+        // A failed check is not a wrong code: leave it unchecked and let the
+        // server check it again on save.
+        if (!res.ok) return;
         const data = (await res.json()) as
           | { valid: true; name: string }
           | { valid: false; reason: string };
+        if (typeof data?.valid !== "boolean") return;
         setCodeCheck({ code: refCode, ...data });
       } catch {
         // leave unchecked; the server still validates on submit
@@ -116,7 +120,13 @@ export default function OnboardingUsernamePage() {
   }, [refCode, authFetch]);
 
   // A code we know is wrong would be dropped silently, so ask for a fix first.
-  const codeIsWrong = Boolean(refCode && currentCheck && !currentCheck.valid);
+  // Only block when the server clearly said the code is wrong.
+  const codeIsWrong = Boolean(
+    refCode &&
+    currentCheck &&
+    currentCheck.valid === false &&
+    currentCheck.reason,
+  );
   const canSubmit =
     availability.status === "available" &&
     selectedAvatar !== null &&
@@ -256,7 +266,7 @@ export default function OnboardingUsernamePage() {
                 Invited by @{currentCheck.name}
               </p>
             )}
-            {refCode && currentCheck && !currentCheck.valid && (
+            {codeIsWrong && currentCheck && !currentCheck.valid && (
               <p className="mt-2 text-sm text-terracotta">
                 {currentCheck.reason}. Check it with the person who invited you,
                 or clear the box to continue.

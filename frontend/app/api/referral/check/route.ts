@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth-option";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { findReferrer, normalizeReferralCode } from "@/lib/server/referral";
 
 export async function GET(request: Request) {
-  const auth = await requireAuth(request);
-  if ("error" in auth) return auth.error;
+
+  const session = await getServerSession(authOptions);
+  if (!session?.address) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const code = normalizeReferralCode(
     new URL(request.url).searchParams.get("code"),
@@ -21,7 +26,12 @@ export async function GET(request: Request) {
       valid: false,
       reason: "We can't find that code",
     });
-  if (referrer.id === auth.user.id) {
+  const { data: me } = await supabaseAdmin
+    .from("users")
+    .select("id")
+    .eq("wallet_address", session.address.toLowerCase())
+    .maybeSingle();
+  if (me && referrer.id === me.id) {
     return NextResponse.json({ valid: false, reason: "That's your own code" });
   }
   return NextResponse.json({
