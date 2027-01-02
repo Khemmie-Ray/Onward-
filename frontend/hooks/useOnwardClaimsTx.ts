@@ -94,11 +94,13 @@ export function useOnwardClaimsTx() {
   }, [chainId, walletClient]);
 
   const ensureGas = useCallback(
-    async (needed: bigint, purpose: GasPurpose) => {
+    async (needed: bigint, purpose: GasPurpose, noTopUp = false) => {
       if (!client || !address)
         throw new Error("Celo connection is unavailable.");
       let balance = await client.getBalance({ address });
       if (balance >= needed) return;
+      // Used for automatic prompts the user may decline: never top up for those.
+      if (noTopUp) throw new NoGasError();
       try {
         await authFetch("/api/gas/prepare", {
           method: "POST",
@@ -126,6 +128,7 @@ export function useOnwardClaimsTx() {
         address: CONTRACT_ADDRESSES.onwardClaims,
         abi: onwardClaimsAbi,
       },
+      opts: { noTopUp?: boolean } = {},
     ): Promise<Hash> => {
       if (!client || !address) throw new Error("Your wallet isn't ready yet.");
       if (chainRef.current !== celo.id) {
@@ -147,7 +150,7 @@ export function useOnwardClaimsTx() {
       await client.simulateContract(call);
       const gas = await client.estimateContractGas(call);
       const price = await client.getGasPrice();
-      await ensureGas((gas * price * 3n) / 2n, purpose);
+      await ensureGas((gas * price * 3n) / 2n, purpose, opts.noTopUp);
 
       return signer.writeContract({
         ...call,
@@ -174,7 +177,12 @@ export function useOnwardClaimsTx() {
     [client],
   );
 
-  return { send, wait, ready: Boolean(client && address) };
+  return {
+    send,
+    wait,
+    ready: Boolean(client && address),
+    canSign: Boolean(walletClient),
+  };
 }
 
 export async function confirmUntilDone(

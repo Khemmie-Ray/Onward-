@@ -1,24 +1,62 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConnection } from "wagmi";
+import { celo } from "viem/chains";
+import { useWeb3AuthConnect } from "@web3auth/modal/react";
+import { WALLET_CONNECTORS } from "@web3auth/modal";
 import { Check, ExternalLink, Loader2, Wallet } from "lucide-react";
 import { useAuthFetch } from "@/hooks/useAuthFetch";
-import { useJoinPlayers } from "@/hooks/useJoinPlayers";
+import { useJoinPlayers, type JoinResult } from "@/hooks/useJoinPlayers";
 import { FeeHelpLink } from "@/components/shared/FeeHelpLink";
 
 type PlayerState = { enabled: boolean; listed: boolean; points_held: number };
 
+type WalletKind = "embedded" | "external";
+
+const autoTriedThisVisit = new Set<string>();
+
+function claimAutoAttempt(address: string, kind: WalletKind): boolean {
+  const key = address.toLowerCase();
+  if (autoTriedThisVisit.has(key)) return false;
+  autoTriedThisVisit.add(key);
+  if (kind === "embedded") return true;
+  const today = new Date().toISOString().slice(0, 10);
+  const storageKey = `onward:auto-join:${key}`;
+  try {
+    if (window.localStorage.getItem(storageKey) === today) return false;
+    window.localStorage.setItem(storageKey, today);
+  } catch {
+    // Storage blocked: the once-per-visit guard above still applies.
+  }
+  return true;
+}
+
 export function ClaimRoundPoints({ className = "" }: { className?: string }) {
   const authFetch = useAuthFetch();
-  const { address } = useConnection();
-  const { join, joining } = useJoinPlayers();
+  const { address, chainId } = useConnection();
+  const { connectorName } = useWeb3AuthConnect();
+  const { join, joining, canSign } = useJoinPlayers();
   const [done, setDone] = useState<{
     txHash: string | null;
     points: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const walletKind: WalletKind | null =
+    connectorName === WALLET_CONNECTORS.AUTH
+      ? "embedded"
+      : connectorName === WALLET_CONNECTORS.METAMASK
+        ? "external"
+        : null;
 
   const { data } = useQuery({
     queryKey: ["play", "player", address ?? "anon"],
@@ -39,6 +77,38 @@ export function ClaimRoundPoints({ className = "" }: { className?: string }) {
       setDone({ txHash: result.txHash, points: result.pointsPaid });
     else setError(result.error);
   };
+
+  const eligible = Boolean(
+    data?.enabled && !data.listed && data.points_held > 0,
+  );
+
+  useEffect(() => {
+    if (!eligible || done || !canSign || !address || !walletKind) return;
+    if (walletKind === "external" && chainId !== celo.id) return;
+    if (!claimAutoAttempt(address, walletKind)) return;
+
+    const showAutoResult = (result: JoinResult) => {
+      if (!mounted.current) return;
+      if (result.ok) {
+        setDone({ txHash: result.txHash, points: result.pointsPaid });
+        return;
+      }
+      if (result.reason === "rejected") {
+        setError("No problem. Tap Claim points whenever you're ready.");
+      } else if (result.reason === "pending") {
+        setError(result.error);
+      } else if (result.reason === "no_gas" && walletKind === "embedded") {
+        setError(result.error);
+      } else if (result.reason === "other") {
+        setError(
+          "We couldn't add you automatically. Tap Claim points to try again.",
+        );
+      }
+      // Not verified, or MetaMask without gas: stay quiet, the button handles it.
+    };
+
+    void join({ noTopUp: walletKind === "external" }).then(showAutoResult);
+  }, [eligible, done, canSign, address, walletKind, chainId, join]);
 
   if (done) {
     return (
@@ -77,8 +147,11 @@ export function ClaimRoundPoints({ className = "" }: { className?: string }) {
           +{data.points_held} points waiting
         </p>
         <p className="text-[12px] text-fg-soft">
-          Join the player list from your wallet to claim them. We cover the
-          network fee.
+          {joining && walletKind === "external"
+            ? "Approve the request in MetaMask to claim them. We cover the network fee."
+            : joining
+              ? "Adding you to the player list from your wallet…"
+              : "Join the player list from your wallet to claim them. We cover the network fee."}
         </p>
         {error && (
           <p className="mt-1 text-[12px] font-semibold text-terracotta">
